@@ -1,0 +1,1294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>工程规格书 -  · 口琴谱转换引擎</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <span class="mark"></span>
+  <span class="brand">Harmonica Tab Engine</span>
+  <span class="brand-sub">口琴谱转换引擎</span>
+  <span class="spacer"></span>
+  <span class="docs-tag">工程文档</span>
+</header>
+<nav class="sidebar">
+  <div class="sec">文档</div>
+<a href="index.html" class="">概览</a>
+<a href="spec.html" class="active">工程规格书</a>
+<a href="research.html" class="">调研报告</a>
+<a href="adr.html" class="">架构决策 ADR</a>
+<a href="tickets.html" class="">工单</a>
+  <div class="foot">v1 工程规格 · 2026-08-08<br>data verified against primary sources</div>
+</nav>
+<main><div class="content">
+<h1>口琴谱转换引擎 v1 工程规格书</h1>
+<blockquote>
+<p>文档状态：已评审（经交叉审核访谈定稿）
+日期：2026-08-08
+上游文档：《口琴曲谱转换工具：乐理与工程可行性调研报告》（harmonica-tab-conversion-research.md）
+术语基准：CONTEXT.md；架构决策：docs/adr/0001–0003
+本规格书中的乐理数据（音列、弯音表、音域、调号）均经一手来源核实，与上游调研报告冲突处以本规格书为准（见第 14 章数据核查附录）。</p>
+</blockquote>
+<h2>1. 目标与范围</h2>
+<p><strong>一句话定位</strong>：把钢琴谱/吉他谱（MusicXML/MIDI/ABC）确定性转换为三种目标口琴谱（半音阶 / 十孔 / 复音）的工程规格；音频识别<strong>不在</strong> v1 范围（见第 13 章预留）。</p>
+<h3>1.1 范围边界</h3>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>v1 含</th>
+<th>v1 不含</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>输入</td>
+<td>MusicXML（主）、MIDI（辅）、ABC（可选）</td>
+<td>图片五线谱 OMR、吉他六线谱原生解析（v2）</td>
+</tr>
+<tr>
+<td>输出</td>
+<td>音名谱 + tab 谱 + 改音/弯音/拆解高亮列表 + 和弦标记</td>
+<td>五线谱渲染、音频回放</td>
+</tr>
+<tr>
+<td>目标后端</td>
+<td>半音阶（恒可达）、十孔（L1/L2 默认 L2，L3 关闭）、复音（换琴）</td>
+<td>十孔 L3 超吹自动输出（默认关闭）</td>
+</tr>
+<tr>
+<td>转换功能</td>
+<td>转调（+N 半音）、换琴/换把位（音高不变）</td>
+<td>音频转谱</td>
+</tr>
+</tbody>
+</table>
+<h3>1.2 设计决策追溯（访谈定稿摘要）</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>决策</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>文档定位</td>
+<td>工程规格书；音频识别仅简版预留</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>架构</td>
+<td>统一管线 + 三个目标后端，各配独立查表</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>弯音等级</td>
+<td>十孔默认 L2，L1 可配置，L3 关闭</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>缺音处理</td>
+<td>四级决策链：八度移位→换把位/换琴→改音→硬告警，改音必高亮</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>旋律提取</td>
+<td>默认最高声部、用户可点选；伴奏可选加入（琶音+和弦标记）</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>转调语义</td>
+<td>「转调」与「换琴/换把位」为两个独立功能</td>
+</tr>
+<tr>
+<td>D7</td>
+<td>输入格式</td>
+<td>MusicXML 主 + MIDI 辅 + ABC 可选；OMR/吉他 tab v2</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>文档形态</td>
+<td>含数据模型、管线伪代码、函数签名，核心数据结构为可达性矩阵</td>
+</tr>
+<tr>
+<td>D9</td>
+<td>验证</td>
+<td>规格书含不变式清单、金标准用例表、边界用例、复核流程要求</td>
+</tr>
+</tbody>
+</table>
+<h2>2. 术语与记谱约定</h2>
+<p>术语见 CONTEXT.md（目标后端、转调、换琴/换把位、可达性矩阵、技术等级、改音点、弯音点、拆解点、音名谱、tab 谱、旋律线、把位、复音口琴、半音阶口琴）。</p>
+<h3>2.1 音名记法</h3>
+<p>音名 = 字母 + 八度（科学音高记法），如 D4、E5。MIDI 号换算：<code>MIDI = 12×(八度+1) + 音级索引(C=0) − 9</code>，即 C4 = 60，C3 = 48，C7 = 96。引擎内部一律以 MIDI 号为唯一真相，音名仅用于展示。</p>
+<h3>2.2 tab 记法（规范记法，引擎输出采用）</h3>
+<table>
+<thead>
+<tr>
+<th>后端</th>
+<th>记法</th>
+<th>示例</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>半音阶</td>
+<td><code>孔号B/D</code> + 后缀 <code>s</code>（滑键按下）</td>
+<td><code>4Bs</code>、<code>7D</code></td>
+<td>B=吹 blow，D=吸 draw，s=slide in</td>
+</tr>
+<tr>
+<td>十孔</td>
+<td><code>孔号b/d</code> + <code>-N</code>（下弯 N 个半音）</td>
+<td><code>3d-2</code>（3 孔吸弯 2 半音= A4）、<code>2d-1</code>（F#4）</td>
+<td>弯音一律向下；超吹记 <code>OB4</code>（默认不输出）</td>
+</tr>
+<tr>
+<td>复音</td>
+<td><code>孔号B/D</code></td>
+<td><code>6B</code>、<code>7D</code></td>
+<td>无滑键无弯音</td>
+</tr>
+</tbody>
+</table>
+<p>兼容说明：十孔社区常见写法 <code>-3b</code>、<code>3''</code> 与本规范 <code>3d-2</code> 等价，输出层可加别名映射（v2）。</p>
+<h2>3. 输入格式</h2>
+<table>
+<thead>
+<tr>
+<th>格式</th>
+<th>优先级</th>
+<th>要求</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MusicXML</td>
+<td>主</td>
+<td>解析音符流：音高（step+alter+octave）、时值（divisions→拍）、声部（part/voice）、调号、拍号；忽略渲染属性</td>
+</tr>
+<tr>
+<td>MIDI</td>
+<td>辅</td>
+<td>解析 note on/off → 音符流；音高=MIDI 号、时值=delta/PPQ；通道按 0 轨=第 1 声部约定；打击乐通道（ch 10）丢弃</td>
+</tr>
+<tr>
+<td>ABC</td>
+<td>可选</td>
+<td>单声部文本解析，K:/M:/L: 头 + 音符串；装饰符丢弃</td>
+</tr>
+</tbody>
+</table>
+<p>共同约束：
+- 解析失败 → 返回结构化错误（文件类型/缺失声部/非法音高），不产出半成品结果。
+- 输入超界音（&lt; C1 或 &gt; C8）：记入告警列表并钳制到 C1–C8，进入第 5 章管线。
+- 音高为分数半音（如 microtone）：四舍五入到最近半音并告警。</p>
+<h2>4. 内部数据模型</h2>
+<h3>4.1 音符流（转换的唯一真相）</h3>
+<pre><code class="language-jsonc">Score {
+  title: string,
+  keySignature: { tonic: string, mode: &quot;major&quot;|&quot;minor&quot; },   // 原始调号（转调后更新）
+  meter: string,                                             // 如 &quot;4/4&quot;
+  voices: Voice[]                                            // 声部，索引 0 为最高声部候选
+}
+
+Voice {
+  name: string,
+  notes: Note[]
+}
+
+Note {
+  midi: number,            // 0–127，唯一音高真相
+  start: number,           // 以拍为单位的起始位置（浮点）
+  duration: number,        // 拍数
+  voiceIndex: number,
+  isMelodyCandidate: bool, // 由旋律提取阶段标记
+  ornament: &quot;none&quot;|&quot;grace&quot;|&quot;trill&quot;|&quot;mordent&quot;|&quot;arpeggio&quot;,      // 装饰（默认丢弃）
+  sourceRef: { measure: number, staff: number }               // 供高亮列表回指
+}
+
+// 高亮列表（三种，贯穿全流程）
+SubstitutionPoint { note: Note, replacedBy: Note, reason: string, measure: number }
+BendPoint         { note: Note, tab: string, technique: &quot;L1&quot;|&quot;L2&quot;|&quot;L3&quot;, measure: number }
+DecompositionPoint{ notes: Note[], action: string, measure: number }   // 琶音化/坍缩/丢弃
+</code></pre>
+<h3>4.2 目标后端配置</h3>
+<pre><code class="language-jsonc">BackendConfig {
+  kind: &quot;chromatic-12c&quot; | &quot;diatonic-10c&quot; | &quot;tremolo&quot;,
+  bendLevel: &quot;L1&quot; | &quot;L2&quot;,        // 仅十孔；默认 &quot;L2&quot;
+  overblowEnabled: false,        // L3 默认关闭
+  preferLowHole: true,           // 半音阶位置选择：低孔位优先
+  preferNoSlide: true,           // 半音阶位置选择：滑键外优先
+}
+</code></pre>
+<h2>5. 转换管线（7 步）</h2>
+<pre><code>输入 (MusicXML/MIDI/ABC)
+  │
+  1. 解析 → Score（第 3、4 章）
+  2. 旋律提取与声部分离 → 旋律线 + 伴奏声部 + 拆解点
+  3. 调性判断与（可选）转调 → 平移后音符流 + 新调号
+  4. 音域适配 → 八度移位进入目标琴音域（逐音判定）
+  5. 逐音查表 → 可达性矩阵查询，产出 tab 序列 / 弯音点 / 改音候选
+  6. tab 化与输出组装 → 音名谱 + tab 谱 + 三张高亮列表 + 和弦标记
+  7. 复核 → 高亮列表逐条可确认/可编辑，确认后才算完成转换
+</code></pre>
+<h3>5.1 步骤 2：旋律提取（规则确定性部分）</h3>
+<ol>
+<li>默认候选 = 最高音域声部（按 <code>Voice.notes</code> 平均音高排序取最高）。</li>
+<li>用户可通过 UI 点选任意声部覆盖；点选后该声部整体为旋律线。</li>
+<li>其余声部按以下规则拆解（每类动作产生 DecompositionPoint）：</li>
+<li>同刻和弦（≥2 音）：默认「琶音化」（按音高从低到高、时值均分）或「坍缩为最高音」（默认）；可选「根音+三音长音」。</li>
+<li>低音声部（整体平均音高 &lt; C3）：默认丢弃（DecompositionPoint），可选「上移八度并入旋律」。</li>
+<li>双音/八度加倍：坍缩为单音（保留较高音）。</li>
+<li>装饰音（grace/trill/mordent/arpeggio 标记）：默认丢弃，可选保留。</li>
+<li>每类拆解有独立开关；默认全开但全部可见可复核。</li>
+</ol>
+<h3>5.2 步骤 3：转调</h3>
+<p>见第 9 章。平移后逐音断言：<code>out.midi = in.midi + N</code>（不变式 I1）。</p>
+<h3>5.3 步骤 4：音域适配</h3>
+<p>对每个旋律音按目标后端查「标称音域」：</p>
+<table>
+<thead>
+<tr>
+<th>后端</th>
+<th>标称音域</th>
+<th>适配动作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>半音阶 12 孔 C</td>
+<td>C4–C7（nominal；实际含部分延伸音，见 7.2）</td>
+<td>低于 C4 → 整体上移八度直至 ≥C4；高于 C7 → 下移八度直至 ≤C7；每次移位后重查 7.2 表</td>
+</tr>
+<tr>
+<td>十孔 C</td>
+<td>C4–C7（nominal）</td>
+<td>同上；移位后必须重查可达性矩阵（不同八度音集不同，见第 8 章）</td>
+</tr>
+<tr>
+<td>复音</td>
+<td>C4–C7（依型号，默认按 C4–C7）</td>
+<td>同上；超出即告警</td>
+</tr>
+</tbody>
+</table>
+<p>移位是"最简单的一类转调"：音名不变、调号不变，仅八度改变。<strong>八度移位后必须重新走步骤 5 查表</strong>（十孔/复音各八度音集不同）。</p>
+<h3>5.4 步骤 5：逐音查表（核心算法）</h3>
+<pre><code>function lookup(note, backend):
+    if backend == chromatic: return chromaticTable.get(note.midi)     // 恒可达
+    if backend == diatonic:
+        row = diatonicMatrix.get(note.midi)                            // 音高 × 技术等级
+        if row has entry at backend.bendLevel: return { tab, bendPoint? }
+        if backend.overblowEnabled and row has L3 entry: return { tab, bendPoint(L3) }
+        return MISSING                                                   // 进缺音决策链（5.5）
+    if backend == tremolo:
+        if note ∈ keyScale(backend.harpKey): return tremoloTable.get(note.midi)
+        return MISSING
+</code></pre>
+<h3>5.5 缺音四级决策链（十孔/复音）</h3>
+<p>对每个 MISSING 音按序执行，<strong>任何一级成功即停止并记录</strong>：</p>
+<ol>
+<li><strong>八度移位</strong>：同音名在可达八度存在 → 移到该八度（产生拆解点标注"移位"）。</li>
+<li><strong>换把位/换琴建议</strong>：整曲扫描后，若缺音过多，输出建议（如"本曲用 G 调十孔第 2 把位，弯音 0 处"），并把旋律整体切到建议琴键的矩阵（音高不变）——输出层加"建议琴键"标注，不自动改谱。</li>
+<li><strong>改音</strong>：按改音规则表（下表）替换，产生 SubstitutionPoint（原音/改后音/原因/小节）。<strong>绝不静默</strong>。</li>
+<li><strong>硬告警</strong>：无可演奏替代 → 该音标记"吹不出"，进告警列表，输出谱中占位符显示。</li>
+</ol>
+<p>改音规则表（按顺序匹配第一条）：</p>
+<table>
+<thead>
+<tr>
+<th>情形</th>
+<th>规则</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>装饰音</td>
+<td>丢弃（不产生改音点）</td>
+</tr>
+<tr>
+<td>半音经过音（时值 ≤ 0.5 拍，前后音相邻）</td>
+<td>取前后邻音中音程更小者</td>
+</tr>
+<tr>
+<td>和弦音（与前后音构成三和弦）</td>
+<td>替换为同一和弦内最近可达音</td>
+</tr>
+<tr>
+<td>长时值旋律音（&gt; 0.5 拍）</td>
+<td>优先提示第 2 级（换把位/换琴）；仍要改则取同八度最近音，并标记"强改音"</td>
+</tr>
+<tr>
+<td>无任何可接受替代</td>
+<td>第 4 级硬告警</td>
+</tr>
+</tbody>
+</table>
+<h3>5.6 步骤 6：输出组装</h3>
+<ul>
+<li><strong>音名谱</strong>：音名+八度序列 + 调号（原始或转调后）+ 目标后端标注 + 可选"建议琴键/把位"。</li>
+<li><strong>tab 谱</strong>：按第 2.2 节规范记法；弯音点带 <code>-N</code> 记号并进 BendPoint 列表。</li>
+<li><strong>和弦标记</strong>：拆解时保留（如 C、G7），输出在换气处/小节线位置。</li>
+<li><strong>高亮列表</strong>：SubstitutionPoint / BendPoint / DecompositionPoint 三表，逐条含 measure 与 sourceRef 回指。</li>
+</ul>
+<h2>6. 目标后端 A：半音阶口琴（12 孔 C，solo 调音）</h2>
+<h3>6.1 音集表（已核实：Hohner 官方规格 12 孔 / 48 簧 / 3 八度 / solo 调音）</h3>
+<table>
+<thead>
+<tr>
+<th>孔</th>
+<th>1</th>
+<th>2</th>
+<th>3</th>
+<th>4</th>
+<th>5</th>
+<th>6</th>
+<th>7</th>
+<th>8</th>
+<th>9</th>
+<th>10</th>
+<th>11</th>
+<th>12</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>吹·滑键外</td>
+<td>C4</td>
+<td>E4</td>
+<td>G4</td>
+<td>C5</td>
+<td>E5</td>
+<td>G5</td>
+<td>C6</td>
+<td>E6</td>
+<td>G6</td>
+<td>C7</td>
+<td>E7</td>
+<td>G7</td>
+</tr>
+<tr>
+<td>吸·滑键外</td>
+<td>D4</td>
+<td>F4</td>
+<td>A4</td>
+<td>B4</td>
+<td>D5</td>
+<td>F5</td>
+<td>A5</td>
+<td>B5</td>
+<td>D6</td>
+<td>F6</td>
+<td>A6</td>
+<td>B6</td>
+</tr>
+<tr>
+<td>吹·滑键内</td>
+<td>C#4</td>
+<td>F4</td>
+<td>G#4</td>
+<td>C#5</td>
+<td>F5</td>
+<td>G#5</td>
+<td>C#6</td>
+<td>F6</td>
+<td>G#6</td>
+<td>C#7</td>
+<td>F7</td>
+<td>G#7</td>
+</tr>
+<tr>
+<td>吸·滑键内</td>
+<td>D#4</td>
+<td>F#4</td>
+<td>A#4</td>
+<td>C5</td>
+<td>D#5</td>
+<td>F#5</td>
+<td>A#5</td>
+<td>C6</td>
+<td>D#6</td>
+<td>F#6</td>
+<td>A#6</td>
+<td>C7</td>
+</tr>
+</tbody>
+</table>
+<p>滑键内 = 滑键按下，全部音升高半音（半音阶 = 两套相差半音的琴 + 滑键切换，Pat Missin）。</p>
+<h3>6.2 可达性矩阵</h3>
+<p><strong>C4–C7 共 36 个半音：全部可达，恒可达</strong>（任意技术等级）。这是半音阶后端"零改音"的根基。</p>
+<h3>6.3 C4–C7 位置映射表（规范表，引擎直接查）</h3>
+<table>
+<thead>
+<tr>
+<th>音</th>
+<th>tab</th>
+<th>音</th>
+<th>tab</th>
+<th>音</th>
+<th>tab</th>
+<th>音</th>
+<th>tab</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4</td>
+<td>1B</td>
+<td>C#4</td>
+<td>1Bs</td>
+<td>D4</td>
+<td>1D</td>
+<td>D#4</td>
+<td>1Ds</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>2B</td>
+<td>F4</td>
+<td>2D</td>
+<td>F#4</td>
+<td>2Ds</td>
+<td>G4</td>
+<td>3B</td>
+</tr>
+<tr>
+<td>G#4</td>
+<td>3Bs</td>
+<td>A4</td>
+<td>3D</td>
+<td>A#4</td>
+<td>3Ds</td>
+<td>B4</td>
+<td>4D</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>4B</td>
+<td>C#5</td>
+<td>4Bs</td>
+<td>D5</td>
+<td>5D</td>
+<td>D#5</td>
+<td>5Ds</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>5B</td>
+<td>F5</td>
+<td>6D</td>
+<td>F#5</td>
+<td>6Ds</td>
+<td>G5</td>
+<td>6B</td>
+</tr>
+<tr>
+<td>G#5</td>
+<td>6Bs</td>
+<td>A5</td>
+<td>7D</td>
+<td>A#5</td>
+<td>7Ds</td>
+<td>B5</td>
+<td>8D</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>7B</td>
+<td>C#6</td>
+<td>7Bs</td>
+<td>D6</td>
+<td>9D</td>
+<td>D#6</td>
+<td>9Ds</td>
+</tr>
+<tr>
+<td>E6</td>
+<td>8B</td>
+<td>F6</td>
+<td>10D</td>
+<td>F#6</td>
+<td>10Ds</td>
+<td>G6</td>
+<td>9B</td>
+</tr>
+<tr>
+<td>G#6</td>
+<td>9Bs</td>
+<td>A6</td>
+<td>11D</td>
+<td>A#6</td>
+<td>11Ds</td>
+<td>B6</td>
+<td>12D</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>10B</td>
+<td>C#7</td>
+<td>10Bs</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p>位置选择规则（确定性）：同一音高存在多个候选时（如 F4 = 2D 或 2Bs），按 <code>preferNoSlide</code>（滑键外优先）→ <code>preferLowHole</code>（低孔位优先）→ 吹优先 排序。legato 优化（用 E#=F 等滑键技巧减少呼吸切换，Pat Missin）为 v2 可选增强，不改变音高。</p>
+<h3>6.4 C7 以上延伸音（半音阶特有，实际存在但不保证）</h3>
+<p>C#7 = 10Bs、E7 = 11B、F7 = 11Bs、G7 = 12B、G#7 = 12Bs。D7/D#7/F#7 不存在。<strong>输入 C7–G7 之间的音：在 6.2 矩阵中按"C7 以上延伸音表"查询，未列出的音 → 下移八度</strong>。</p>
+<h2>7. 目标后端 B：十孔口琴（C 调，里希特调音）</h2>
+<h3>7.1 音集表（已核实：与 Lee Oskar 官方、Pat Missin 一致）</h3>
+<table>
+<thead>
+<tr>
+<th>孔</th>
+<th>1</th>
+<th>2</th>
+<th>3</th>
+<th>4</th>
+<th>5</th>
+<th>6</th>
+<th>7</th>
+<th>8</th>
+<th>9</th>
+<th>10</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>吹</td>
+<td>C4</td>
+<td>E4</td>
+<td>G4</td>
+<td>C5</td>
+<td>E5</td>
+<td>G5</td>
+<td>C6</td>
+<td>E6</td>
+<td>G6</td>
+<td>C7</td>
+</tr>
+<tr>
+<td>吸</td>
+<td>D4</td>
+<td>G4</td>
+<td>B4</td>
+<td>D5</td>
+<td>F5</td>
+<td>A5</td>
+<td>B5</td>
+<td>D6</td>
+<td>F6</td>
+<td>A6</td>
+</tr>
+</tbody>
+</table>
+<p>排布规律：吹音 = 主和弦 C 三和弦重复；吸音 = 属七和弦 G7 扩展排列（Pat Missin q36）。无弯音完整大调音阶仅 4–7 孔（C5–C6）（Lee Oskar 官方）。</p>
+<h3>7.2 弯音表（已核实：官方 L1 + 扩展 L2）</h3>
+<p><strong>L1 官方保底</strong>（Lee Oskar 官方《Basic Chords &amp; Bending》原文：Draw reeds #1,2,3,4 &amp; 6 can be bent; Blow reeds #8,9 &amp; 10 can be bent）：</p>
+<table>
+<thead>
+<tr>
+<th>孔</th>
+<th>吹/吸</th>
+<th>弯音目标（由深到浅）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1D</td>
+<td>D4</td>
+<td>C#4（-1）</td>
+</tr>
+<tr>
+<td>2D</td>
+<td>G4</td>
+<td>F#4（-1）、F4（-2）</td>
+</tr>
+<tr>
+<td>3D</td>
+<td>B4</td>
+<td>Bb4（-1）、A4（-2）、Ab4（-3，官方唯一三半音弯）</td>
+</tr>
+<tr>
+<td>4D</td>
+<td>D5</td>
+<td>C#5（-1）</td>
+</tr>
+<tr>
+<td>6D</td>
+<td>A5</td>
+<td>Ab5（-1）</td>
+</tr>
+<tr>
+<td>8B</td>
+<td>E6</td>
+<td>Eb6（-1）</td>
+</tr>
+<tr>
+<td>9B</td>
+<td>G6</td>
+<td>F#6（-1）</td>
+</tr>
+<tr>
+<td>10B</td>
+<td>C7</td>
+<td>B6（-1）</td>
+</tr>
+</tbody>
+</table>
+<p><strong>L2 扩展标准弯音</strong>（默认等级；多数在产琴物理可达，随型号略有差异）：</p>
+<table>
+<thead>
+<tr>
+<th>孔</th>
+<th>吹/吸</th>
+<th>弯音目标</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>7D</td>
+<td>B5</td>
+<td>Bb5（-1）</td>
+</tr>
+<tr>
+<td>8D</td>
+<td>D6</td>
+<td>C#6（-1）</td>
+</tr>
+<tr>
+<td>10D</td>
+<td>A6</td>
+<td>Ab6（-1）</td>
+</tr>
+<tr>
+<td>7B</td>
+<td>C6</td>
+<td>B5（-1，与 7D 同音，一般无需使用）</td>
+</tr>
+</tbody>
+</table>
+<p><strong>L3 超吹/超吸（默认关闭）</strong>：主流常用补音 = OB4→D#5/Eb5、OB5→F#5/Gb5；其余超吹音高与调音/型号强相关，须按型号校准数据表（v2），不内置完整枚举。</p>
+<h3>7.3 可达性矩阵（C4–C7 × L1/L2/L3）</h3>
+<p>"可达"定义：该音在自然音列、弯音表或超吹表中有明确产出；"—"= 该等级不可达。</p>
+<table>
+<thead>
+<tr>
+<th>音</th>
+<th>L1</th>
+<th>L2</th>
+<th>L3</th>
+<th>音</th>
+<th>L1</th>
+<th>L2</th>
+<th>L3</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C4</td>
+<td>1B</td>
+<td>1B</td>
+<td>1B</td>
+<td>C#4</td>
+<td>1D-1</td>
+<td>1D-1</td>
+<td>1D-1</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>1D</td>
+<td>1D</td>
+<td>1D</td>
+<td>D#4</td>
+<td>—</td>
+<td>—</td>
+<td>OB1（争议，默认—）</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>2B</td>
+<td>2B</td>
+<td>2B</td>
+<td>F4</td>
+<td>2D-2</td>
+<td>2D-2</td>
+<td>2D-2</td>
+</tr>
+<tr>
+<td>F#4</td>
+<td>2D-1</td>
+<td>2D-1</td>
+<td>2D-1</td>
+<td>G4</td>
+<td>2D</td>
+<td>2D</td>
+<td>2D</td>
+</tr>
+<tr>
+<td>G#4</td>
+<td>3D-3</td>
+<td>3D-3</td>
+<td>3D-3</td>
+<td>A4</td>
+<td>3D-2</td>
+<td>3D-2</td>
+<td>3D-2</td>
+</tr>
+<tr>
+<td>A#4</td>
+<td>3D-1</td>
+<td>3D-1</td>
+<td>3D-1</td>
+<td>B4</td>
+<td>3D</td>
+<td>3D</td>
+<td>3D</td>
+</tr>
+<tr>
+<td>C5</td>
+<td>4B</td>
+<td>4B</td>
+<td>4B</td>
+<td>C#5</td>
+<td>4D-1</td>
+<td>4D-1</td>
+<td>4D-1</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>4D</td>
+<td>4D</td>
+<td>4D</td>
+<td>D#5</td>
+<td>—</td>
+<td>—</td>
+<td>OB4</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>5B</td>
+<td>5B</td>
+<td>5B</td>
+<td>F5</td>
+<td>5D</td>
+<td>5D</td>
+<td>5D</td>
+</tr>
+<tr>
+<td>F#5</td>
+<td>—</td>
+<td>—</td>
+<td>OB5</td>
+<td>G5</td>
+<td>6B</td>
+<td>6B</td>
+<td>6B</td>
+</tr>
+<tr>
+<td>G#5</td>
+<td>6D-1</td>
+<td>6D-1</td>
+<td>6D-1</td>
+<td>A5</td>
+<td>6D</td>
+<td>6D</td>
+<td>6D</td>
+</tr>
+<tr>
+<td>A#5</td>
+<td>—</td>
+<td>7D-1</td>
+<td>7D-1</td>
+<td>B5</td>
+<td>7D</td>
+<td>7D</td>
+<td>7D</td>
+</tr>
+<tr>
+<td>C6</td>
+<td>7B</td>
+<td>7B</td>
+<td>7B</td>
+<td>C#6</td>
+<td>—</td>
+<td>8D-1</td>
+<td>8D-1</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>8D</td>
+<td>8D</td>
+<td>8D</td>
+<td>D#6</td>
+<td>8B-1</td>
+<td>8B-1</td>
+<td>8B-1</td>
+</tr>
+<tr>
+<td>E6</td>
+<td>8B</td>
+<td>8B</td>
+<td>8B</td>
+<td>F6</td>
+<td>9D</td>
+<td>9D</td>
+<td>9D</td>
+</tr>
+<tr>
+<td>F#6</td>
+<td>9B-1</td>
+<td>9B-1</td>
+<td>9B-1</td>
+<td>G6</td>
+<td>9B</td>
+<td>9B</td>
+<td>9B</td>
+</tr>
+<tr>
+<td>G#6</td>
+<td>—</td>
+<td>10D-1</td>
+<td>10D-1</td>
+<td>A6</td>
+<td>10D</td>
+<td>10D</td>
+<td>10D</td>
+</tr>
+<tr>
+<td>A#6</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>B6</td>
+<td>10B-1</td>
+<td>10B-1</td>
+<td>10B-1</td>
+</tr>
+<tr>
+<td>C7</td>
+<td>10B</td>
+<td>10B</td>
+<td>10B</td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p><strong>汇总</strong>：
+- L1 不可达（7 个）：D#4、D#5、F#5、A#5、C#6、G#6、A#6
+- L2 不可达（4 个）：D#4、D#5、F#5、A#6
+- L3 开启后仅剩 2 个真正不可达：<strong>D#4（OB1 争议）、A#6（超出 10 孔音域上限，任何等级不可达）</strong>——A#6 实际由第 5.5 节第 1 级"八度移位"处理（下移八度 → A#5 = 7D-1，L2 可达）。</p>
+<h3>7.4 缺音处理示例（决策链走查）</h3>
+<p>输入旋律音 <strong>D#5（Eb5）</strong>，后端十孔 L2：
+1. 第 1 级：D#5 上移八度 → D#6 = 8B-1（L1 可达）✓。若乐句需保持原八度 → 不满足；
+2. 第 2 级：整曲改换把位/琴键建议（如旋律主体在 C5–C6 且缺音多 → 建议 A 调琴第 2 把位，音高不变）；
+3. 第 3 级：改音 → 按规则表，D#5 若为经过音 → E5 或 D5；若为和弦音（如 E 大三和弦的 D# 导音）→ 提示强改音；
+4. 第 4 级：硬告警。
+每级结果都写入高亮列表，用户逐条确认。</p>
+<h2>8. 目标后端 C：复音口琴（tremolo / octave，双簧片）</h2>
+<h3>8.1 音集与布局（已核实：Pat Missin）</h3>
+<p>吹音 = 该调主三和弦（C 琴 = C、E、G），吸音 = 其余音级（D、F、A、B）；布局形如"无滑键的半音阶 solo 排列"。<strong>无滑键、无标准弯音体系</strong>（双簧片弯音困难）→ 半音一律不可达。</p>
+<h3>8.2 可达性矩阵</h3>
+<p>音集 = 琴键的大调音阶 7 音（吹 1/3/5 级，吸 2/4/6/7 级）。非调内半音 → 不可达 → 走第 5.5 节决策链（无弯音选项，直接 1→2→3→4）。</p>
+<h3>8.3 换琴决策表（转调/换琴功能对复音的唯一路径）</h3>
+<table>
+<thead>
+<tr>
+<th>原调</th>
+<th>目标调</th>
+<th>换琴</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C</td>
+<td>D</td>
+<td>D 调复音琴</td>
+<td>谱面改调号 2#，指法不变</td>
+</tr>
+<tr>
+<td>C</td>
+<td>E</td>
+<td>E 调复音琴</td>
+<td>谱面改调号 4#</td>
+</tr>
+<tr>
+<td>C</td>
+<td>F</td>
+<td>F 调复音琴</td>
+<td>谱面改调号 1b</td>
+</tr>
+<tr>
+<td>任意</td>
+<td>相邻五度</td>
+<td>C/G 双面琴（Wender 型）</td>
+<td>仅覆盖差纯五度的两个调</td>
+</tr>
+</tbody>
+</table>
+<p>复音后端不做半音映射；"转调"输出 = 新调音名谱 + 换琴标注；"换琴/换把位" = 琴键选择 + 谱面标注。</p>
+<h2>9. 转调与换琴/换把位引擎</h2>
+<h3>9.1 公式与调号表（通用乐理，已核实 Dolmetsch）</h3>
+<p><strong>转调公式</strong>：<code>目标音 = 原音 + N 半音</code>（MIDI 平移），旋律音程结构不变。五度圈：升号序 F-C-G-D-A-E-B，降号序 B-E-A-D-G-C-F；每向上升五度加 1 升号，每向下降五度加 1 降号。</p>
+<table>
+<thead>
+<tr>
+<th>转换</th>
+<th>N（半音）</th>
+<th>目标调号</th>
+<th>变音记号处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C → D</td>
+<td>+2</td>
+<td>2#（F#、C#）</td>
+<td>原临时记号随音级平移（如 G 小调 F# → 新调 E♮）</td>
+</tr>
+<tr>
+<td>C → E</td>
+<td>+4</td>
+<td>4#（F#、C#、G#、D#）</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>C → F</td>
+<td>+5</td>
+<td>1b（Bb）</td>
+<td>同上</td>
+</tr>
+<tr>
+<td>反向（D→C 等）</td>
+<td>−N</td>
+<td>相应减少</td>
+<td>同上</td>
+</tr>
+</tbody>
+</table>
+<p>调内音按新调号记谱；调外音保留临时记号（Dolmetsch 第 9/19 课）。</p>
+<h3>9.2 半音阶后端</h3>
+<table>
+<thead>
+<tr>
+<th>功能</th>
+<th>做法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>转调</td>
+<td>音符 +N 半音 → 重写调号 → 按 6.3 位置表重新查 tab（滑键直吹）。结果含"可用 D/E/F 调琴照吹"标注（指法不变）</td>
+</tr>
+<tr>
+<td>换琴/换把位</td>
+<td>音高不变；输出"滑键最少化"位置方案（9.3 规则）；可选建议其他调琴（如 D 调琴吹 D 调曲滑键更少）</td>
+</tr>
+</tbody>
+</table>
+<h3>9.3 十孔后端：琴键 × 把位决策表（已修正上游文档错误，见第 14 章）</h3>
+<p>把位规则：第 1 把位 = 琴键本身调；第 2 把位 = 上纯五度（C 琴→G、G 琴→D、A 琴→E、Bb 琴→F）。</p>
+<table>
+<thead>
+<tr>
+<th>目标调</th>
+<th>首选（0 弯音）</th>
+<th>次选（按曲计算弯音代价）</th>
+<th>其他（弯音代价高）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D 调</td>
+<td>D 琴 1 把位</td>
+<td>G 琴 2 把位（D Mixolydian 色彩；C# 用 4D-1/8D-1 弯音）</td>
+<td>C 琴 1 把位（F#4/C# 弯音每八度 3–4 处）</td>
+</tr>
+<tr>
+<td>E 调</td>
+<td>E 琴 1 把位</td>
+<td>A 琴 2 把位（E Mixolydian 色彩；D# 需 OB，默认不可达→改音）</td>
+<td>—</td>
+</tr>
+<tr>
+<td>F 调</td>
+<td>F 琴 1 把位</td>
+<td>Bb 琴 2 把位（F Mixolydian 色彩；E 音不可达→改音）</td>
+<td>C 琴 1 把位（Bb 弯音每八度 2 处，L1/L2 均支持）</td>
+</tr>
+<tr>
+<td>C 调</td>
+<td>C 琴 1 把位</td>
+<td>F 琴 2 把位（C Mixolydian 色彩）</td>
+<td>—</td>
+</tr>
+</tbody>
+</table>
+<p>引擎行为：对每个候选琴键×把位，用 7.3 矩阵逐音计算"弯音数/改音数/不可达数"，按 <code>0 弯音 &gt; 弯音少 &gt; 改音少</code> 排序输出建议；默认<strong>只输出建议标注，不自动切换</strong>（用户确认后整体重映射，音高不变）。此即「换琴/换把位」功能；「转调」功能在此基础上先做 9.1 平移再走同一建议流程。</p>
+<h3>9.4 复音后端</h3>
+<p>见 8.3 换琴决策表，转调 = 换琴 + 改调号。</p>
+<h3>9.5 输出视图</h3>
+<ul>
+<li>音名谱：<code>目标调：原 C → D（+2），基准琴：12 孔 C 调半音阶 / 可选 D 调琴照吹</code></li>
+<li>tab 谱：按 2.2 规范；十孔附带 <code>建议琴键/把位</code> 标注（如 <code>G 琴 2 把位</code>）。</li>
+</ul>
+<h2>10. 边界与错误处理</h2>
+<table>
+<thead>
+<tr>
+<th>情形</th>
+<th>行为</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>输入低于 C1 / 高于 C8</td>
+<td>钳制 + 告警</td>
+</tr>
+<tr>
+<td>旋律整体低于 C4（钢琴左手区）</td>
+<td>整体上移八度（5.3 节），DecompositionPoint 标注</td>
+</tr>
+<tr>
+<td>单音高于 C7（半音阶/复音）</td>
+<td>下移八度；半音阶先查 6.4 延伸音表</td>
+</tr>
+<tr>
+<td>空谱 / 无声部</td>
+<td>结构化错误 <code>ERR_NO_VOICES</code></td>
+</tr>
+<tr>
+<td>无旋律声部（多声部平均音高相同）</td>
+<td>取最高，DecompositionPoint 标注</td>
+</tr>
+<tr>
+<td>转调后越界（如 D7+2=E7 半音阶可）</td>
+<td>每音查目标矩阵；越界进缺音链</td>
+</tr>
+<tr>
+<td>分数半音输入</td>
+<td>四舍五入 + 告警</td>
+</tr>
+<tr>
+<td>改音链无限递归（改后的音仍不可达）</td>
+<td>每音最多 1 次改音；仍不可达 → 硬告警</td>
+</tr>
+</tbody>
+</table>
+<h2>11. 验证与测试</h2>
+<h3>11.1 不变式（每次转换必须满足，机器断言）</h3>
+<ul>
+<li><strong>I1 转调不变式</strong>：转调后 <code>out.midi == in.midi + N</code>（逐音）。</li>
+<li><strong>I2 八度移位不变式</strong>：移位不改音名（<code>midi % 12</code> 不变），不改调号。</li>
+<li><strong>I3 可达性不变式</strong>：输出 tab 的每个音在目标后端矩阵中可达（矩阵自检：表内每个音名可反向查回音高且一致）。</li>
+<li><strong>I4 高亮完整性</strong>：输出谱中任何改音/弯音/拆解动作在对应高亮列表中有且仅有一条记录。</li>
+</ul>
+<h3>11.2 金标准用例表（含预期输出，工程验收用）</h3>
+<table>
+<thead>
+<tr>
+<th>用例</th>
+<th>输入</th>
+<th>目标后端</th>
+<th>预期输出</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>T1</td>
+<td>《小星星》C 大调 → D 大调</td>
+<td>半音阶</td>
+<td>音名逐音 +2，调号 2#，tab 全滑键外单孔序列（D5=5D…）</td>
+</tr>
+<tr>
+<td>T2</td>
+<td>《生日快乐》C 大调</td>
+<td>十孔 L2</td>
+<td>全自然音 4–7 孔区，0 弯音，0 改音</td>
+</tr>
+<tr>
+<td>T3</td>
+<td>含 C#4 的旋律</td>
+<td>十孔 L2</td>
+<td><code>1D-1</code>，BendPoint 1 条</td>
+</tr>
+<tr>
+<td>T4</td>
+<td>含 D#5 的旋律</td>
+<td>十孔 L2</td>
+<td>缺音链：优先上移八度 D#6=8B-1；否则改音 E5/D5 + SubstitutionPoint</td>
+</tr>
+<tr>
+<td>T5</td>
+<td>含 F#5 的旋律</td>
+<td>十孔 L2</td>
+<td>同上（OB5 默认不可用）</td>
+</tr>
+<tr>
+<td>T6</td>
+<td>旋律整体 &lt; C4</td>
+<td>十孔 L2</td>
+<td>上移八度，音名不变（I2）</td>
+</tr>
+<tr>
+<td>T7</td>
+<td>含 A#6 的旋律</td>
+<td>十孔 L2</td>
+<td>下移八度 → A#5=7D-1</td>
+</tr>
+<tr>
+<td>T8</td>
+<td>钢琴谱带左手和弦</td>
+<td>半音阶</td>
+<td>旋律=最高声部；和弦 → 琶音 + 和弦标记；低音丢弃；DecompositionPoint 每条可查</td>
+</tr>
+<tr>
+<td>T9</td>
+<td>含 C#5 的旋律</td>
+<td>复音 C 琴</td>
+<td>不可达 → 改音（C5/D5）+ SubstitutionPoint；输出"建议 C/G 双面琴或换琴"</td>
+</tr>
+<tr>
+<td>T10</td>
+<td>空谱</td>
+<td>任意</td>
+<td><code>ERR_NO_VOICES</code></td>
+</tr>
+</tbody>
+</table>
+<h3>11.3 边界用例</h3>
+<p>低于 C1 / 高于 C8、MIDI 全长 127 音域、全半音音阶（12 音）走查、单音谱、无调号谱（默认 C）、分数半音、装饰音堆叠谱。</p>
+<h3>11.4 复核流程要求（产品级）</h3>
+<p>三张高亮列表（改音/弯音/拆解）在 UI 中逐条展示：原音、改后音、原因、小节位置、试听按钮；每条可"接受/拒绝/手改"。<strong>全部确认前不生成最终谱</strong>。</p>
+<h2>12. 实施建议（v1 排期）</h2>
+<ol>
+<li>数据层：三张矩阵表（6.3 / 7.3 / 8.2）+ 位置表落地为数据文件（JSON/CSV），纯数据驱动。</li>
+<li>管线骨架：MusicXML 解析（music21 或等价库）→ 步骤 1–7 空实现串通。</li>
+<li>半音阶后端先行（恒可达，无缺音逻辑），接 UI 高亮列表。</li>
+<li>十孔后端 + L1/L2 弯音表 + 缺音决策链。</li>
+<li>复音后端 + 换琴表。</li>
+<li>转调/换琴功能（9.2–9.4）接 UI 双按钮。</li>
+<li>金标准用例 T1–T10 全部通过 + 不变式 I1–I4 接入 CI。</li>
+</ol>
+<h2>13. 音频识别：风险与预留接口（简版）</h2>
+<p><strong>结论</strong>：v1 不做。核心风险（详见调研报告第 4 章，一手来源：MIREX 官方任务页、Spotify basic-pitch 论文、CREPE 论文、Transcribe! 官方声明）：</p>
+<ol>
+<li>复音转录（多音同时识别）仍是未解决的研究问题，连商业工具官方都声明"自动出谱是未解决的研究问题"。</li>
+<li>混响/人声/鼓/多乐器混音会污染 F0 估计；八度错误、音长错误直接导致 tab 错位。</li>
+<li>现有工具（basic-pitch 等）官方口径"单乐器效果最好"，且每级误差都会在口琴映射阶段放大。</li>
+</ol>
+<p><strong>预留接口</strong>（架构上仅此一处）：</p>
+<pre><code class="language-jsonc">InputProvider {                   // 输入层抽象
+  parse(source): Score
+}
+// 未来：AudioInputProvider extends InputProvider { parse(音频): Score }  // 复音转录模块
+</code></pre>
+<p>管线其余 6 步完全复用，转录模块只替换步骤 1。</p>
+<h2>14. 数据核查附录（交叉审核记录）</h2>
+<p>对上游调研报告的核查结论（与一手来源逐字比对）：</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>上游声明</th>
+<th>结论</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>十孔音列 blow/draw 表</td>
+<td>✅ 正确</td>
+<td>本规格 7.1 沿用</td>
+</tr>
+<tr>
+<td>2</td>
+<td>弯音"吸 1,2,3,4,6 / 吹 8,9,10；3 孔吸弯 3 半音"</td>
+<td>✅ 与 Lee Oskar 官方逐字一致</td>
+<td>本规格 7.2 L1</td>
+</tr>
+<tr>
+<td>3</td>
+<td>"1 把位无弯音完整音阶=4–7 孔；2 把位需弯音=2–6 孔"</td>
+<td>✅ 官方原文一致</td>
+<td>7.1 沿用</td>
+</tr>
+<tr>
+<td>4</td>
+<td>CX-12 12 孔/48 簧/3 八度/solo/调性 F,E,Eb,D,C,B,Bb,A,G,LC</td>
+<td>✅ 官方产品页一致</td>
+<td>6.1 沿用</td>
+</tr>
+<tr>
+<td>5</td>
+<td>转调 +2/+4/+5、调号、五度圈</td>
+<td>✅ 标准乐理</td>
+<td>9.1 沿用</td>
+</tr>
+<tr>
+<td>6</td>
+<td>2 把位=上纯五度；复音吹音=主三和弦</td>
+<td>✅ Pat Missin 一致</td>
+<td>9.3 / 8.1 沿用</td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong>十孔"吹 D 调 = G 琴第 1 把位或 C 琴第 2 把位"（原文档 2.3 节）</strong></td>
+<td>❌ <strong>错误</strong>：G 琴 1 把位 = G 大调、C 琴 2 把位 = G 调，均非 D 调；D 调正确路径 = D 琴 1 把位或 G 琴 2 把位。同节 E/F 的表述亦有同类错误（A 琴 1 把位 = A 大调非 E 大调；Bb 琴 1 把位 = Bb 大调非 F 大调）</td>
+<td>本规格 9.3 已修正，决策表以本规格为准</td>
+</tr>
+<tr>
+<td>8</td>
+<td>"5 个半音在自然音列中缺失"</td>
+<td>⚠️ 表述含糊：仅对"自然（未弯）音列"成立；工程上需要逐音可达性</td>
+<td>本规格 7.3 给出完整矩阵（L1 缺 7 音 / L2 缺 4 音 / L3 后仅剩 D#4、A#6）</td>
+</tr>
+<tr>
+<td>9</td>
+<td>"Tenor C ≈ C3–F6"</td>
+<td>⚠️ 上游 q22 原文无此数字，通行标称 12 孔 Tenor = C3–C6</td>
+<td>本规格不引用该数字；边界一律按 C4–C7 处理</td>
+</tr>
+<tr>
+<td>10</td>
+<td>"12 孔半音阶 = C4–C7"</td>
+<td>✅ 官方名义音域；⚠️ 实际 11/12 孔伸至 E7/G7 等延伸音</td>
+<td>本规格 6.4 单独列出延伸音表</td>
+</tr>
+</tbody>
+</table>
+<h2>15. 来源清单</h2>
+<ul>
+<li>Hohner CX-12 官方产品页（12 孔/48 簧/3 八度/solo/调性）：https://www.hohner.de/en/instruments/harmonicas/chromatic/cx12/cx-12</li>
+<li>Lee Oskar 官方《Basic Chords &amp; Bending》（弯音表 L1、1/2 把位完整音阶范围、和弦）：https://leeoskarharmonicas.com/ufaqs/basic-chords-bending/</li>
+<li>Lee Oskar 官方《Understanding 1st / 2nd Position》（把位理论）：https://leeoskarharmonicas.com/ufaqs/understanding-1st-2nd-position/</li>
+<li>Lee Oskar 官方 Major Diatonic Key Chart：https://leeoskarharmonicas.com/major-diatonic-key-chart/</li>
+<li>Pat Missin《What are the different types of diatonic harmonica?》（Richter 排布）：https://www.patmissin.com/ffaq/q36.html</li>
+<li>Pat Missin《Why are chromatic harmonicas made in several different keys?》（12 调可吹、legato、延伸音）：https://www.patmissin.com/ffaq/q22.html</li>
+<li>Pat Missin《Who invented the harmonica?》（半音阶结构=两套琴+滑键）：https://www.patmissin.com/ffaq/q1.html</li>
+<li>Pat Missin《How is my double reed harmonica tuned?》（复音吹音=主三和弦）：https://www.patmissin.com/ffaq/q15.html</li>
+<li>Dolmetsch《Key Signatures and Accidentals》（五度圈/调号）：https://www.dolmetsch.com/musictheory9.htm</li>
+<li>Dolmetsch《Transposition》（转调保音程、八度移调）：https://www.dolmetsch.com/musictheory19.htm</li>
+<li>MIREX 官方多基频估计任务页（复音转录难度）：https://www.music-ir.org/mirex/wiki/2020:Multiple_Fundamental_Frequency_Estimation_%26_Tracking</li>
+<li>Spotify basic-pitch 官方仓库与论文：https://github.com/spotify/basic-pitch 、https://arxiv.org/abs/2203.09893</li>
+<li>CREPE 官方仓库与论文：https://github.com/marl/crepe 、https://arxiv.org/abs/1802.06182</li>
+<li>Transcribe! 官方产品页：https://www.seventhstring.com/xscribe/overview.html</li>
+</ul>
+</div></main>
+</body>
+</html>

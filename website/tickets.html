@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>工单 -  · 口琴谱转换引擎</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topbar">
+  <span class="mark"></span>
+  <span class="brand">Harmonica Tab Engine</span>
+  <span class="brand-sub">口琴谱转换引擎</span>
+  <span class="spacer"></span>
+  <span class="docs-tag">工程文档</span>
+</header>
+<nav class="sidebar">
+  <div class="sec">文档</div>
+<a href="index.html" class="">概览</a>
+<a href="spec.html" class="">工程规格书</a>
+<a href="research.html" class="">调研报告</a>
+<a href="adr.html" class="">架构决策 ADR</a>
+<a href="tickets.html" class="active">工单</a>
+  <div class="foot">v1 工程规格 · 2026-08-08<br>data verified against primary sources</div>
+</nav>
+<main><div class="content">
+<h2>01 — 查表数据层：三套可达性矩阵与查询 API</h2>
+<p><strong>What to build:</strong> 把规格书第 6.3/7.3/8.2 章的三套查表（半音阶位置表、十孔可达性矩阵 ×L1/L2/L3、复音音集+换琴表）落为数据文件，并提供查询 API：给定音高 + 目标后端 + 技术等级 → 返回 tab 或 MISSING。半音阶后端恒可达。含数据自检（音高↔音名反向一致、等级单调性 L1⊆L2）。</p>
+<p><strong>Blocked by:</strong> None — can start immediately</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 半音阶位置表：C4–C7 共 36 音每音可查出 tab，位置规则=滑键外优先 → 低孔位优先</li>
+<li><span class="box"></span> 十孔矩阵：L1 缺 7 音 / L2 缺 4 音 / L3 后仅 D#4（争议）、A#6 不可达，与规格书 7.3 逐行一致</li>
+<li><span class="box"></span> 复音：调内 7 音可达（吹=1/3/5 级、吸=2/4/6/7 级），半音 MISSING；换琴表（C/D/E/F + C/G 双面琴）</li>
+<li><span class="box"></span> 查询 API 对越界音（<C4、>C7）返回明确定义的边界结果</li>
+<li><span class="box"></span> 自检脚本通过：音高反向一致性、L2 表覆盖 L1 表</li>
+</ul>
+<hr />
+<h2>02 — 输入解析层：MusicXML/MIDI/ABC → 音符流</h2>
+<p><strong>What to build:</strong> 三种乐谱格式解析为统一音符流模型（声部/音符：MIDI 号、时值、声部索引、小节引用）。空谱/无声部返回结构化错误；超界音钳制到 C1–C8 并告警；分数半音四舍五入并告警；MIDI 打击乐通道丢弃；装饰音以标记保留（默认丢弃发生在旋律提取阶段）。</p>
+<p><strong>Blocked by:</strong> None — can start immediately</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 三格式解析为同一 Score/Voice/Note 模型，输出含调号、拍号</li>
+<li><span class="box"></span> 空谱/无声部返回 ERR_NO_VOICES</li>
+<li><span class="box"></span> 超界音（<C1、>C8）钳制 + 告警列表记录</li>
+<li><span class="box"></span> 分数半音四舍五入 + 告警</li>
+<li><span class="box"></span> MIDI 打击乐通道（ch 10）丢弃</li>
+<li><span class="box"></span> 多声部/多小节 MusicXML 样例解析不崩溃，时值换算正确</li>
+</ul>
+<hr />
+<h2>03 — 半音阶后端端到端转换（第一条垂直切片）</h2>
+<p><strong>What to build:</strong> 第一条完整纵向切片：乐谱文件 → 解析 → 旋律提取（默认最高声部，点选覆盖后续接入）→ 音域适配（C4–C7 八度移位）→ 逐音查表 → 输出音名谱 + 半音阶 tab 谱。多声部拆解产生拆解点列表。半音阶恒可达，因此本切片不产生改音/弯音。</p>
+<p><strong>Blocked by:</strong> 01（查表数据层）、02（输入解析层）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 输入 MusicXML/MIDI，输出音名谱（调号标注）+ 半音阶 tab 谱（孔号×吹吸×滑键）</li>
+<li><span class="box"></span> 旋律整体低于 C4 → 上移八度；单音高于 C7 → 下移八度；音名不变（不变式 I2）</li>
+<li><span class="box"></span> 多声部默认取最高声部为旋律线，其余声部进拆解（同刻和弦琶音化/坍缩、低音丢弃、双音坍缩）</li>
+<li><span class="box"></span> 拆解点列表生成，每条含小节位置与动作说明</li>
+<li><span class="box"></span> 输出谱所有音在半音阶可达（无改音点、无弯音点）</li>
+</ul>
+<hr />
+<h2>04 — 高亮列表与人工复核流程</h2>
+<p><strong>What to build:</strong> 改音点/弯音点/拆解点三张高亮列表，逐条展示（原音、改后音、原因、小节位置），每条可接受/拒绝/手改，改动回写音符流并级联重查；全部确认前禁止导出最终谱（不变式 I4）。</p>
+<p><strong>Blocked by:</strong> 03（半音阶后端）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 三表数据结构与界面渲染，与输出谱的动作一一对应（I4 断言）</li>
+<li><span class="box"></span> 每条可接受/拒绝/手改，手改后重新走查表</li>
+<li><span class="box"></span> 未全部确认时导出按钮禁用</li>
+<li><span class="box"></span> 确认状态持久化到转换会话</li>
+</ul>
+<hr />
+<h2>05 — 十孔后端 + 弯音表 + 缺音四级决策链</h2>
+<p><strong>What to build:</strong> 十孔后端完整转换：L1/L2 弯音表查询输出弯音 tab（如 <code>1D-1</code>）并进弯音点列表；不可达音走四级决策链——八度移位 → 整曲换把位/换琴建议 → 改音（规则表：经过音取邻音、和弦音取和弦内音、长音标记强改音）→ 硬告警。每处改音产生改音点，绝不静默。默认等级 L2，L1 可配置，L3 超吹关闭且命中进改音链。</p>
+<p><strong>Blocked by:</strong> 01（查表数据层）、04（高亮列表与复核流程）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 弯音音输出规范 tab 并进弯音点列表（等级 L1/L2 标注）</li>
+<li><span class="box"></span> 缺音四级链按序执行，任一级成功即停止并记录</li>
+<li><span class="box"></span> 改音规则表落地，改音点含原音/改后音/原因/小节</li>
+<li><span class="box"></span> 金标准行为一致：T2 生日快乐 0 弯音 0 改音；T3 C#4→<code>1D-1</code>；T4 D#5 先试上移八度 D#6=<code>8B-1</code> 否则改音 E5/D5；T5 F#5 同链；T7 A#6 下移八度→A#5=<code>7D-1</code></li>
+<li><span class="box"></span> L2 默认、L1 可切换、L3 关闭时命中超吹音进改音链</li>
+</ul>
+<hr />
+<h2>06 — 复音后端 + 换琴决策</h2>
+<p><strong>What to build:</strong> 复音（tremolo/octave）后端：调内音输出复音 tab（吹=主三和弦 1/3/5 级、吸=2/4/6/7 级）；半音不可达走缺音决策链（无弯音分支，直接移位→换琴建议→改音→硬告警）；输出"建议琴键"标注（含 C/G 双面琴覆盖）。</p>
+<p><strong>Blocked by:</strong> 01（查表数据层）、04（高亮列表与复核流程）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 调内音输出复音 tab，调外半音 MISSING 进决策链</li>
+<li><span class="box"></span> 换琴建议输出：C→D/E/F 对应琴键 + C/G 双面琴场景</li>
+<li><span class="box"></span> 金标准 T9 一致：C#5 改音（C5/D5）+ 换琴建议</li>
+<li><span class="box"></span> 无弯音、无滑键产物（复音后端约束）</li>
+</ul>
+<hr />
+<h2>07 — 转调与换琴/换把位引擎</h2>
+<p><strong>What to build:</strong> 两个独立功能：「转调」= 音高整体平移 N 半音 + 调号重写 + 临时记号平移，逐音断言不变式 I1；「换琴/换把位」= 音高不变，枚举琴键×把位候选（C→D/E/F 决策表，如 D 调 = D 琴 1 把位首选 / G 琴 2 把位次选），按 0 弯音&gt;弯音少&gt;改音少 排序输出建议标注。复音转调 = 换琴 + 改调号。</p>
+<p><strong>Blocked by:</strong> 03（半音阶后端）、05（十孔后端）、06（复音后端）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 转调：逐音 out=in+N 断言（I1）；调号重写 C→D=2#、C→E=4#、C→F=1b；临时记号随音级平移</li>
+<li><span class="box"></span> 换琴/换把位：音高不变，输出琴键×把位候选及排序（修正后的决策表：D 琴 1 把位、G 琴 2 把位等）</li>
+<li><span class="box"></span> 十孔候选弯音代价逐曲计算（矩阵驱动），默认只出建议不自动切换</li>
+<li><span class="box"></span> 复音转调 = 换琴 + 改调号</li>
+<li><span class="box"></span> UI 上「转调」与「换琴/换把位」为两个独立入口</li>
+</ul>
+<hr />
+<h2>08 — 验证基建：金标准用例与不变式门禁</h2>
+<p><strong>What to build:</strong> 规格书第 11 章验证方案落地：金标准用例 T1–T10（含预期输出断言）、不变式 I1–I4 每次转换执行、边界用例（全半音音阶走查、MIDI 全域、装饰音堆叠、无调号谱等）；接入 CI/测试门禁，失败输出可定位断言信息。</p>
+<p><strong>Blocked by:</strong> 03（半音阶后端）、05（十孔后端）、06（复音后端）、07（转调与换琴引擎）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> T1–T10 全部通过（小星星 C→D 半音阶、生日快乐十孔 0 弯音、C#4/D#5/F#5/A#6 用例、复音 C#5 用例、空谱 ERR_NO_VOICES）</li>
+<li><span class="box"></span> 不变式 I1（转调平移）/I2（移位不改音名）/I3（矩阵自检）/I4（高亮完整性）全部执行</li>
+<li><span class="box"></span> 边界用例通过（含低于 C1、高于 C8、分数半音、无调号谱）</li>
+<li><span class="box"></span> 任一失败给出音符级可定位断言输出</li>
+</ul>
+<hr />
+<h2>09 — 工程文档网站（绿色简洁主题）</h2>
+<p><strong>What to build:</strong> 展示工程文档的静态网站：首页（项目概览 + 决策追溯 + 工单清单）、规格书、调研报告、ADR、工单五个页面；绿色简洁配色（主色 #10b981）、侧边导航、响应式；静态文件无构建依赖，双击即开。</p>
+<p><strong>Blocked by:</strong> None — can start immediately</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 首页：一句话定位 + 决策 D1–D9 表 + 工单 01–09 列表（含阻塞关系）</li>
+<li><span class="box"></span> 规格书/调研报告/ADR/工单页面完整渲染（表格、代码块、清单样式正确）</li>
+<li><span class="box"></span> 绿色简洁主题、侧边导航、移动端可用</li>
+<li><span class="box"></span> 纯静态文件，双击 index.html 即可浏览</li>
+</ul>
+</div></main>
+</body>
+</html>
