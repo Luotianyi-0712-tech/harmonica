@@ -95,23 +95,19 @@ for _p in range(RANGE_MIN, RANGE_MAX + 1):
         "L3": DIATONIC_L3.get(_p),
     }
 
-# Per C-frame octave, the pitches unreachable at L2 (used by key-adaptation cost
-# estimates outside the base matrix). Octave 3/4/5/6 mirror the C-harp octaves;
-# octave 7 contains only C7.
-_OCT_MISSING_L2 = {3: {51}, 4: {63}, 5: {75, 78}, 6: {94}, 7: {97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 107}}
+def is_bend_tab(tab: str) -> bool:
+    return "-" in tab or tab.startswith("OB")
 
 
 def diatonic_cost(midi: int, harp_root_midi: int, bend_level: str = "L2") -> tuple[str, str | None]:
     rel = midi - harp_root_midi + C4
     if rel < 48 or rel > 107:
         return "missing", None
-    if rel in _OCT_MISSING_L2.get(rel // 12, set()):
-        return "missing", None
     from .lookup import lookup
     tab = lookup(rel, "diatonic", bend_level=bend_level)
     if tab is None:
         return "missing", None
-    if "-" in tab or tab.startswith("OB"):
+    if is_bend_tab(tab):
         return "bend", tab
     return "ok", tab
 

@@ -1,16 +1,15 @@
 """Transposition and key-adaptation engine."""
 from __future__ import annotations
 
-from .model import Note
+from .model import EngineError, ERR_FORMAT
 from .tables import KEY_NAMES, PC_TO_FIFTHS, FIFTHS_TO_PC, _PC, diatonic_cost
-
-_KEY_TO_PC = {name: pc for pc, name in {
-    0: "C", 1: "G", 2: "D", 3: "A", 4: "E", 5: "B", 6: "F#", 7: "C#",
-    -1: "F", -2: "Bb", -3: "Eb", -4: "Ab", -5: "Db", -6: "Gb", -7: "Cb"}.items()}
 
 
 def key_to_pc(name: str) -> int:
-    return _KEY_TO_PC.get(name, 0)
+    pc = {v: k for k, v in KEY_NAMES.items()}.get(name)
+    if pc is None:
+        raise EngineError(ERR_FORMAT, f"unknown key name: {name}")
+    return pc
 
 
 def transposed_key(fifths: int, semitones: int) -> int:
@@ -34,15 +33,11 @@ def tonic_pc(fifths: int, mode: str) -> int:
     return pc
 
 
-def transpose_notes(notes: list[Note], semitones: int) -> list[Note]:
-    for n in notes:
-        n.midi += semitones
-    return notes
-
-
 def suggest_key_adaptation(melody: list[Note], bend_level: str = "L2",
                            overblow: bool = False,
                            tune_fifths: int = 0, tune_mode: str = "major") -> list[str]:
+    """Rank harp-key x position candidates. Candidates with zero missing notes
+    rank first (by bend count); others rank by (missing, bends) afterwards."""
     t = tonic_pc(tune_fifths, tune_mode)
     candidates = []
     seen: set[int] = set()
@@ -62,8 +57,11 @@ def suggest_key_adaptation(melody: list[Note], bend_level: str = "L2",
             elif kind == "missing":
                 missing += 1
         candidates.append((missing, bends, root_pc, position, note))
-    candidates.sort(key=lambda c: (c[0], c[1]))
+    zero_missing = [c for c in candidates if c[0] == 0]
+    others = [c for c in candidates if c[0] > 0]
+    ordered = sorted(zero_missing, key=lambda c: (c[1], c[0])) + \
+        sorted(others, key=lambda c: (c[0], c[1]))
     out = []
-    for missing, bends, root_pc, position, note in candidates:
+    for missing, bends, root_pc, position, note in ordered:
         out.append(f"{_PC[root_pc]} 调琴 {position}（{note}）：弯音 {bends} 处，缺音 {missing}")
     return out

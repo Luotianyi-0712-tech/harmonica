@@ -7,6 +7,7 @@ from .tables import (
     DIATONIC_MATRIX,
     C4,
     C7,
+    is_bend_tab,
     tremolo_positions,
 )
 
@@ -16,12 +17,13 @@ def lookup(midi: int, backend: str, bend_level: str = "L2",
     if backend == "chromatic":
         return CHROMATIC_POSITIONS.get(midi)
     if backend == "diatonic":
+        if bend_level not in ("L1", "L2"):
+            raise EngineError(ERR_FORMAT, f"invalid bend level: {bend_level}")
         if not (C4 <= midi <= C7):
             return None
         row = DIATONIC_MATRIX[midi]
-        level = "L2" if bend_level == "L2" else "L1"
-        if row[level]:
-            return row[level]
+        if row[bend_level]:
+            return row[bend_level]
         if overblow and row["L3"]:
             return row["L3"]
         return None
@@ -42,7 +44,3 @@ def which_level(midi: int, overblow: bool = False) -> str | None:
     if overblow and row["L3"]:
         return "L3"
     return None
-
-
-def is_bend_tab(tab: str) -> bool:
-    return "-" in tab or tab.startswith("OB")

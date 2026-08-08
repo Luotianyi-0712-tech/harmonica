@@ -1,13 +1,16 @@
-"""Ten-hole backend: bend lookup + four-level missing-note decision chain.
+"""Ten-hole backend: level-1 octave shift pass + level-3/4 resolution pass.
 
-All lookups happen in the relative frame (C-frame of the harp in use); for a
-keyed harp the relative frame is transposed so fingering patterns carry over.
+The four-level missing-note chain (spec 5.5) is split across two passes:
+- pass 1 (`convert`): direct lookup + level 1 (octave shift); remaining notes
+  are returned unresolved.
+- pass 2 (`finish`): runs only after level-2 suggestions have been offered;
+  applies level 3 (substitution) then level 4 (hard warning).
 """
 from __future__ import annotations
 
-from .lookup import is_bend_tab, lookup, which_level
+from .lookup import lookup, which_level
 from .model import BendPoint, DecompositionPoint, Note, SubstitutionPoint
-from .tables import C4, C7, note_name
+from .tables import C4, C7, is_bend_tab, note_name
 
 
 def _shift_to_range(m: int) -> int:
@@ -25,24 +28,19 @@ def _emit(note: Note, out_midi: int, tab: str, final, tabs, bends, opts, rel_mid
         bends.append(BendPoint(note_midi=out_midi, tab=tab, technique=lv, measure=note.measure))
 
 
-def _find_substitute(m: int, opts) -> int | None:
-    for d in (1, 2):
-        for sign in (1, -1):
-            cand = m + sign * d
-            if C4 <= cand <= C7 and lookup(cand, "diatonic", opts.bend_level, opts.overblow):
-                return cand
-    return None
-
-
 def convert(melody: list[Note], opts, harp_root_midi: int = C4):
-    """Returns (final_notes, tabs, bends, substitutions, decompositions, warnings)."""
+    """Pass 1: direct lookup + level-1 octave shift.
+
+    Returns (final, tabs, bends, decomps, warnings, unresolved) where
+    unresolved is a list of (melody_index, note, rel_midi).
+    """
     final: list[Note] = []
     tabs: list[str | None] = []
     bends: list[BendPoint] = []
-    subs: list[SubstitutionPoint] = []
     decomps: list[DecompositionPoint] = []
     warnings: list[str] = []
-    for n in melody:
+    unresolved: list[tuple[int, Note, int]] = []
+    for i, n in enumerate(melody):
         orig = n.midi
         rel = n.midi - harp_root_midi + C4
         m = _shift_to_range(rel)
@@ -71,18 +69,47 @@ def convert(melody: list[Note], opts, harp_root_midi: int = C4):
                 break
         if done:
             continue
-        sub = _find_substitute(m, opts)
+        unresolved.append((i, n, m))
+    return final, tabs, bends, decomps, warnings, unresolved
+
+
+def _find_substitute(rel_midi: int, opts) -> int | None:
+    for d in (1, 2):
+        for sign in (1, -1):
+            cand = rel_midi + sign * d
+            if C4 <= cand <= C7 and lookup(cand, "diatonic", opts.bend_level, opts.overblow):
+                return cand
+    return None
+
+
+def finish(melody: list[Note], unresolved: list[tuple[int, Note, int]], opts,
+           harp_root_midi: int, final, tabs, bends, subs, decomps, warnings) -> None:
+    """Pass 2: level-3 substitution (passing-tone aware) then level-4 hard warning."""
+    for i, n, m in unresolved:
+        sub = None
+        if n.duration <= 0.5:
+            prev_note = melody[i - 1] if i > 0 else None
+            next_note = melody[i + 1] if i + 1 < len(melody) else None
+            for cand in (prev_note, next_note):
+                if cand is None:
+                    continue
+                rel_cand = cand.midi - harp_root_midi + C4
+                if C4 <= rel_cand <= C7 and lookup(rel_cand, "diatonic",
+                                                   opts.bend_level, opts.overblow):
+                    sub = rel_cand
+                    break
+        if sub is None:
+            sub = _find_substitute(m, opts)
         if sub is not None:
-            out_midi = orig + (sub - rel)
+            out_midi = n.midi + (sub - m)
             subs.append(SubstitutionPoint(
-                original_midi=orig, replaced_midi=out_midi,
+                original_midi=n.midi, replaced_midi=out_midi,
                 reason="strong" if n.duration > 0.5 else "passing_tone",
                 measure=n.measure))
             _emit(n, out_midi, lookup(sub, "diatonic", opts.bend_level, opts.overblow),
                   final, tabs, bends, opts, sub)
             continue
-        warnings.append(f"音 {note_name(orig)} 在十孔上无法演奏（硬告警）")
-        final.append(Note(midi=orig + (m - rel), start=n.start, duration=n.duration,
-                          measure=n.measure))
+        warnings.append(f"音 {note_name(n.midi)} 在十孔上无法演奏（硬告警）")
+        final.append(Note(midi=n.midi + (m - (n.midi - harp_root_midi + C4)),
+                          start=n.start, duration=n.duration, measure=n.measure))
         tabs.append(None)
-    return final, tabs, bends, subs, decomps, warnings

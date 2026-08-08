@@ -11,7 +11,8 @@ def _mean_pitch(notes: list[Note]) -> float:
     return sum(n.midi for n in notes) / len(notes)
 
 
-def extract_melody(score: Score, chosen_voice: int | None = None) -> tuple[list[Note], list[DecompositionPoint]]:
+def extract_melody(score: Score, chosen_voice: int | None = None,
+                   include_accompaniment: bool = False) -> tuple[list[Note], list[DecompositionPoint]]:
     """Pick the melody line (default: highest-pitch voice) and decompose the rest."""
     if not score.voices:
         raise EngineError(ERR_NO_VOICES, "score contains no voices")
@@ -47,10 +48,14 @@ def extract_melody(score: Score, chosen_voice: int | None = None) -> tuple[list[
             for n in voice.notes:
                 decomps.append(DecompositionPoint("low_voice_dropped", n.measure,
                                                   f"voice {vi} mean below C3"))
-        else:
+        elif not include_accompaniment:
             for n in voice.notes:
                 decomps.append(DecompositionPoint("accompaniment_skipped", n.measure,
                                                   f"voice {vi}"))
+        else:
+            melody.extend(voice.notes)
+    if include_accompaniment:
+        melody.sort(key=lambda x: (x.start, x.midi))
     return melody, decomps
 
 

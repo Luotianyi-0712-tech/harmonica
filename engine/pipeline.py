@@ -10,6 +10,7 @@ from .model import (BendPoint, DecompositionPoint, EngineError, Score,
 from .parsing import parse_input
 from .tables import C4, KEY_NAMES, note_name
 from .transpose import key_label, key_to_pc, suggest_key_adaptation, transposed_key
+from .verify import verify
 
 
 @dataclass
@@ -22,6 +23,7 @@ class Options:
     include_accompaniment: bool = False
     transpose_semitones: int = 0
     apply_key_adaptation: str | None = None
+    suggest_adaptation: bool = False
 
 
 @dataclass
@@ -38,13 +40,18 @@ class ConversionResult:
     key_label: str = ""
     harp_note: str = ""
     chord_labels: list = field(default_factory=list)
+    backend: str = ""
+    harp_key_midi: int | None = None
+    bend_level: str = "L2"
+    overblow: bool = False
 
 
 def convert(data: bytes, fmt: str, options: Options | None = None) -> ConversionResult:
     opts = options or Options()
     score = parse_input(data, fmt)
-    melody, decomps = extract_melody(score, opts.chosen_voice)
+    melody, decomps = extract_melody(score, opts.chosen_voice, opts.include_accompaniment)
 
+    original_midis = [n.midi for n in melody]
     if opts.transpose_semitones:
         for n in melody:
             n.midi += opts.transpose_semitones
@@ -56,22 +63,26 @@ def convert(data: bytes, fmt: str, options: Options | None = None) -> Conversion
     subs: list[SubstitutionPoint] = []
     suggestions: list[str] = []
 
+    root = C4
+    if opts.apply_key_adaptation:
+        root = 60 + key_to_pc(opts.apply_key_adaptation)
+
     if opts.backend == "chromatic":
         final, tabs, extra = chromatic.convert(melody)
         decomps += extra
         harp_note = "基准琴：12 孔 C 调半音阶"
     elif opts.backend == "diatonic":
-        root = C4
-        if opts.apply_key_adaptation:
-            root = 60 + key_to_pc(opts.apply_key_adaptation)
-        final, tabs, bends, subs, extra, warn = diatonic.convert(melody, opts, root)
+        final, tabs, bends, extra, warn, unresolved = diatonic.convert(melody, opts, root)
         decomps += extra
         warnings += warn
+        if unresolved or opts.suggest_adaptation:
+            suggestions += suggest_key_adaptation(
+                melody, opts.bend_level, opts.overblow, f_out, score.mode)
+        if unresolved:
+            diatonic.finish(melody, unresolved, opts, root,
+                            final, tabs, bends, subs, decomps, warnings)
         harp_note = ("十孔 C 调（里希特），弯音等级 " + opts.bend_level
                      + (f"，按 {opts.apply_key_adaptation} 调琴照吹" if root != C4 else ""))
-        if any(t is None for t in tabs) or warn:
-            suggestions += suggest_key_adaptation(
-                final, opts.bend_level, opts.overblow, f_out, score.mode)
     elif opts.backend == "tremolo":
         final, tabs, subs, extra, warn = tremolo.convert(melody, opts, f_out, score.mode)
         decomps += extra
@@ -96,5 +107,16 @@ def convert(data: bytes, fmt: str, options: Options | None = None) -> Conversion
         key_label=key_label(f_out, score.mode),
         harp_note=harp_note,
         chord_labels=chord_labels(score, final),
+        backend=opts.backend,
+        harp_key_midi=root if opts.backend in ("diatonic", "tremolo") else None,
+        bend_level=opts.bend_level,
+        overblow=opts.overblow,
     )
+    if opts.transpose_semitones:
+        violations = verify(result, original_midis, [n.midi for n in final],
+                            opts.transpose_semitones)
+    else:
+        violations = verify(result, original_midis)
+    for v in violations:
+        result.warnings.append(f"不变式违规：{v}")
     return result

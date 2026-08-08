@@ -6,6 +6,7 @@ import sys
 
 from .model import EngineError
 from .pipeline import Options, convert
+from .tables import note_name
 
 _FMT_BY_EXT = {"musicxml": "musicxml", "xml": "musicxml", "mid": "midi",
                "midi": "midi", "abc": "abc"}
@@ -21,6 +22,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--transpose", type=int, default=0, help="转调半音数（如 2 = C→D）")
     parser.add_argument("--key-adaptation", default=None,
                         help="按指定调琴照吹（如 G），音高不变")
+    parser.add_argument("--suggest-adaptation", action="store_true",
+                        help="输出换琴/换把位候选建议")
     parser.add_argument("--fmt", choices=["musicxml", "midi", "abc"], default=None)
     args = parser.parse_args(argv)
 
@@ -33,7 +36,8 @@ def main(argv: list[str] | None = None) -> int:
             data = f.read()
         opts = Options(backend=args.backend, bend_level=args.bend_level,
                        overblow=args.overblow, transpose_semitones=args.transpose,
-                       apply_key_adaptation=args.key_adaptation)
+                       apply_key_adaptation=args.key_adaptation,
+                       suggest_adaptation=args.suggest_adaptation)
         result = convert(data, fmt, opts)
     except EngineError as exc:
         print(f"错误：{exc}", file=sys.stderr)
@@ -50,11 +54,11 @@ def main(argv: list[str] | None = None) -> int:
     if result.bends:
         print("弯音点：")
         for b in result.bends:
-            print(f"  {note_name_str(b.note_midi)}: {b.tab}（{b.technique}，第 {b.measure} 小节）")
+            print(f"  {note_name(b.note_midi)}: {b.tab}（{b.technique}，第 {b.measure} 小节）")
     if result.substitutions:
         print("改音点：")
         for s in result.substitutions:
-            print(f"  {note_name_str(s.original_midi)} -> {note_name_str(s.replaced_midi)}"
+            print(f"  {note_name(s.original_midi)} -> {note_name(s.replaced_midi)}"
                   f"（{s.reason}，第 {s.measure} 小节）")
     if result.decompositions:
         print("拆解点：")
@@ -65,11 +69,6 @@ def main(argv: list[str] | None = None) -> int:
     for s in result.suggestions:
         print(f"建议：{s}")
     return 0
-
-
-def note_name_str(midi: int) -> str:
-    from .tables import note_name
-    return note_name(midi)
 
 
 if __name__ == "__main__":

@@ -76,6 +76,15 @@ class TestMultiVoice:
         r = convert(musicxml(parts), "musicxml", Options(chosen_voice=0))
         assert r.note_names == ["C4"]
 
+    def test_include_accompaniment(self):
+        parts = [[(72, 0, 1), (74, 1, 1)], [(64, 0, 1), (67, 1, 1)]]
+        r = convert(musicxml(parts), "musicxml",
+                    Options(include_accompaniment=True))
+        assert r.note_names == ["E4", "C5", "G4", "D5"]
+        assert not any(d.action == "accompaniment_skipped" for d in r.decompositions)
+        r2 = convert(musicxml(parts), "musicxml", Options())
+        assert r2.note_names == ["C5", "D5"]
+
 
 class TestAbcInput:
     def test_abc_roundtrip(self):

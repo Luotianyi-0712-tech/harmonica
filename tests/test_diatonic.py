@@ -69,6 +69,18 @@ class TestDiatonicGolden:
 
 
 class TestKeyAdaptation:
+    def test_suggest_adaptation_feature(self):
+        melody = [(60, 0, 1), (62, 1, 1), (64, 2, 1), (65, 3, 1), (67, 4, 1),
+                  (69, 5, 1), (71, 6, 1), (72, 7, 1)]
+        r = _d(melody, suggest_adaptation=True)
+        assert r.suggestions
+        assert "C 调琴 第 1 把位（琴键即调）：弯音 2 处，缺音 0" == r.suggestions[0]
+
+    def test_no_suggestions_without_flag(self):
+        melody = [(60, 0, 1), (62, 1, 1), (64, 2, 1), (65, 3, 1)]
+        r = _d(melody)
+        assert r.suggestions == []
+
     def test_d_major_on_d_harp_same_fingering(self):
         melody = [(62, 0, 1), (64, 1, 1), (66, 2, 1), (67, 3, 1), (69, 4, 1),
                   (71, 5, 1), (73, 6, 1), (74, 7, 1)]

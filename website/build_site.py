@@ -132,7 +132,7 @@ def build_index() -> str:
   <div class="accent-line"></div>
 </div>
 
-<div class="note">状态：规格书评审定稿 · 引擎 v1 已实现（83 项测试通过）· 工单已发布 · 本文档站为工单 09 交付物</div>
+<div class="note">状态：规格书评审定稿 · 引擎 v1 已实现（86 项测试通过）· 工单已发布 · 本文档站为工单 09 交付物</div>
 
 <h2>设计决策</h2>
 <table>
