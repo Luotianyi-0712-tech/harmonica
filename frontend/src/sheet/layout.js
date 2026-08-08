@@ -8,6 +8,7 @@ export function buildSheet(result) {
   )
   const names = result.note_names || []
   const tabs = result.tabs || []
+  const numbers = result.number_tokens || []
   const cells = []
   const seenBend = new Set()
   const seenSub = new Set()
@@ -32,6 +33,7 @@ export function buildSheet(result) {
     cells.push({
       index: i,
       name: names[i] || '',
+      number: numbers[i] || '',
       tab: tabs[i] || '?',
       midi,
       breath: meta.breath,
@@ -63,17 +65,22 @@ export function parseTabMeta(tab) {
   }
 }
 
-/** Plain text export: name row + tab row (forum/group friendly). */
+/** Plain text export: number-tab row + name row + tab row. */
 export function tabText(result) {
+  const numbers = result.number_tokens || []
   const names = result.note_names || []
   const tabs = result.tabs || []
-  const nameLine = names.map((n) => n.padEnd(5)).join(' ')
-  const tabLine = tabs.map((t) => (t || 'X').padEnd(5)).join(' ')
-  const head = [
+  const width = Math.max(...names.map((n) => n.length), 4)
+  const pad = (s) => (s || 'X').padEnd(width)
+  const numLine = numbers.map(pad).join(' ')
+  const nameLine = names.map(pad).join(' ')
+  const tabLine = tabs.map((t) => (t || 'X').padEnd(width)).join(' ')
+  return [
     `${result.key_label || ''}  ${result.harp_note || ''}`,
-    `旋律（音名 → tab）：`,
-  ]
-  return [...head, nameLine, tabLine].join('\n')
+    `数字谱：${numLine}`,
+    `音名谱：${nameLine}`,
+    `tab 谱：${tabLine}`,
+  ].join('\n')
 }
 
 /** Shared cell layout for SVG rendering and PNG export (bar lines from measures). */
@@ -111,27 +118,29 @@ export function cellColors(highlight) {
 /** Full SVG document string for a sheet (PNG export source). */
 export function svgString(sheet) {
   const { items, width, barlines } = computeLayout(sheet.cells)
-  const ROW1_Y = 22
-  const ROW2_Y = 44
+  const ROW1_Y = 20
+  const ROW2_Y = 42
+  const ROW3_Y = 64
   const parts = []
   for (const c of items) {
     const colors = cellColors(c.highlight)
-    parts.push(`<rect x="${c.x}" y="4" width="${c.w - 2}" height="76" rx="4" fill="${colors.fill}" stroke="${colors.stroke}" stroke-width="1"/>`)
-    parts.push(`<text x="${c.x + (c.w - 2) / 2}" y="${ROW1_Y}" text-anchor="middle" font-size="13" font-weight="600" fill="#111827">${c.name}</text>`)
-    parts.push(`<text x="${c.x + (c.w - 2) / 2}" y="${ROW2_Y}" text-anchor="middle" font-size="12.5" font-family="monospace" fill="${c.highlight === 'sub' ? '#b91c1c' : '#374151'}">${c.tab}</text>`)
+    parts.push(`<rect x="${c.x}" y="4" width="${c.w - 2}" height="92" rx="4" fill="${colors.fill}" stroke="${colors.stroke}" stroke-width="1"/>`)
+    parts.push(`<text x="${c.x + (c.w - 2) / 2}" y="${ROW1_Y}" text-anchor="middle" font-size="14" font-weight="700" fill="#059669">${c.number}</text>`)
+    parts.push(`<text x="${c.x + (c.w - 2) / 2}" y="${ROW2_Y}" text-anchor="middle" font-size="13" font-weight="600" fill="#111827">${c.name}</text>`)
+    parts.push(`<text x="${c.x + (c.w - 2) / 2}" y="${ROW3_Y}" text-anchor="middle" font-size="12.5" font-family="monospace" fill="${c.highlight === 'sub' ? '#b91c1c' : '#374151'}">${c.tab}</text>`)
     const arrow = c.breath === 'blow' ? '↑' : c.breath === 'draw' ? '↓' : ''
     const arrowColor = c.breath === 'blow' ? '#059669' : c.breath === 'draw' ? '#2563eb' : '#9ca3af'
     if (arrow) parts.push(`<text x="${c.x + 6}" y="12" font-size="13" fill="${arrowColor}">${arrow}</text>`)
     if (c.slide) parts.push(`<text x="${c.x + c.w - 12}" y="12" font-size="11" fill="#9333ea">滑</text>`)
-    if (c.bend > 0) parts.push(`<text x="${c.x + (c.w - 2) / 2}" y="68" text-anchor="middle" font-size="11" fill="#b45309">弯${c.bend}</text>`)
+    if (c.bend > 0) parts.push(`<text x="${c.x + (c.w - 2) / 2}" y="86" text-anchor="middle" font-size="11" fill="#b45309">弯${c.bend}</text>`)
   }
   for (const b of barlines) {
-    parts.push(`<line x1="${b.x}" y1="10" x2="${b.x}" y2="78" stroke="#d1d5db" stroke-width="1"/>`)
+    parts.push(`<line x1="${b.x}" y1="10" x2="${b.x}" y2="94" stroke="#d1d5db" stroke-width="1"/>`)
   }
   for (const ch of sheet.chords) {
-    parts.push(`<text x="${12 + ch.start * 26 + 4}" y="92" font-size="12" font-weight="600" fill="#059669">${ch.label}</text>`)
+    parts.push(`<text x="${12 + ch.start * 26 + 4}" y="108" font-size="12" font-weight="600" fill="#059669">${ch.label}</text>`)
   }
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="96">${parts.join('')}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="112">${parts.join('')}</svg>`
 }
 
 /** SVG string -> PNG blob (browser only). */

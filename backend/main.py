@@ -18,8 +18,10 @@ if str(ROOT) not in sys.path:
 
 from engine.export import export_midi
 from engine.model import EngineError, Note, Score, Voice
+from engine.numbertab import number_tokens
 from engine.pipeline import Options, convert, convert_score
 from engine.tabparse import parse_tab
+from engine.transpose import tonic_pc
 
 _FMT_BY_EXT = {"musicxml": "musicxml", "xml": "musicxml",
                "mid": "midi", "midi": "midi", "abc": "abc"}
@@ -75,6 +77,7 @@ def _serialize(result) -> dict:
     return {
         "note_names": result.note_names,
         "tabs": result.tabs,
+        "number_tokens": number_tokens(result.melody, tonic_pc_of(result)),
         "melody": [{"midi": n.midi, "start": n.start, "duration": n.duration,
                     "measure": n.measure} for n in result.melody],
         "bends": [asdict(b) for b in result.bends],
@@ -88,7 +91,12 @@ def _serialize(result) -> dict:
         "backend": result.backend,
         "bend_level": result.bend_level,
         "voice_count": len(result.score.voices),
+        "tonic_pc": tonic_pc_of(result),
     }
+
+
+def tonic_pc_of(result) -> int:
+    return tonic_pc(result.fifths_out, result.score.mode)
 
 
 async def _read_input(file: UploadFile | None, text: str | None,

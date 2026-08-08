@@ -25,6 +25,15 @@ class TestConvert:
         assert body["tabs"][0] == "1B"
         assert body["backend"] == "chromatic"
         assert body["key_label"].startswith("C")
+        assert body["tonic_pc"] == 0
+        assert body["number_tokens"][0] == "(1)"
+
+    def test_number_tokens_follow_transpose(self):
+        r = client.post("/api/convert", files={"file": ("t.musicxml", TWINKLE)},
+                        data={"transpose_semitones": "2"})
+        body = r.json()
+        assert body["tonic_pc"] == 2
+        assert body["number_tokens"][0] == "(1)"
 
     def test_diatonic_file_with_bends(self):
         r = client.post("/api/convert", files={"file": ("t.musicxml", TWINKLE)},

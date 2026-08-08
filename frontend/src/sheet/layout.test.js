@@ -7,6 +7,7 @@ const result = {
   harp_note: '基准琴：12 孔 C 调半音阶',
   note_names: ['C4', 'D4', 'E4'],
   tabs: ['1B', '1D', '2B'],
+  number_tokens: ['(1)', '(2)', '(3)'],
   melody: [{ midi: 60, start: 0, duration: 1, measure: 1 },
            { midi: 62, start: 1, duration: 1, measure: 1 },
            { midi: 64, start: 2, duration: 1, measure: 1 }],
@@ -45,7 +46,7 @@ describe('buildSheet', () => {
   it('builds cells from result', () => {
     const s = buildSheet(result)
     expect(s.cells).toHaveLength(3)
-    expect(s.cells[0]).toMatchObject({ name: 'C4', tab: '1B', breath: 'blow' })
+    expect(s.cells[0]).toMatchObject({ name: 'C4', tab: '1B', number: '(1)', breath: 'blow' })
     expect(s.cells[1].breath).toBe('draw')
   })
 
@@ -91,10 +92,11 @@ describe('computeLayout', () => {
 })
 
 describe('tabText', () => {
-  it('renders two aligned rows', () => {
+  it('renders three aligned rows', () => {
     const t = tabText(result)
-    expect(t).toContain('C4')
-    expect(t).toContain('1B')
+    expect(t).toContain('数字谱：(1)')
+    expect(t).toContain('音名谱：C4')
+    expect(t).toContain('tab 谱：1B')
     expect(t).toContain('C（无升降号）')
   })
 })

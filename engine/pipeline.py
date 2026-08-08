@@ -44,6 +44,7 @@ class ConversionResult:
     harp_key_midi: int | None = None
     bend_level: str = "L2"
     overblow: bool = False
+    fifths_out: int = 0
 
 
 def convert(data: bytes, fmt: str, options: Options | None = None) -> ConversionResult:
@@ -115,6 +116,7 @@ def convert_score(score: Score, options: Options | None = None) -> ConversionRes
         harp_key_midi=root if opts.backend in ("diatonic", "tremolo") else None,
         bend_level=opts.bend_level,
         overblow=opts.overblow,
+        fifths_out=f_out,
     )
     if opts.transpose_semitones:
         violations = verify(result, original_midis, [n.midi for n in final],
