@@ -6,6 +6,9 @@ echo ============================================
 echo   口琴谱转换引擎 - 一键启动
 echo ============================================
 
+set "PY=D:\CondaEnvs\miku\python.exe"
+if not exist "%PY%" set "PY=python"
+
 if not exist "frontend\dist" (
     echo [1/2] 前端尚未构建，正在构建...
     call npm --prefix frontend install
@@ -25,13 +28,10 @@ if not exist "frontend\dist" (
 )
 
 echo [2/2] 启动后端服务（浏览器 2 秒后自动打开）...
-start "" cmd /c "timeout /t 2 /nobreak >nul & start "" http://127.0.0.1:8000"""
+start "" powershell -Command "Start-Sleep -Seconds 2; Start-Process 'http://127.0.0.1:8000'"
 
-where conda >nul 2>nul
-if %errorlevel%==0 (
-    conda run -n miku python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
-) else (
-    python -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+"%PY%" -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+if errorlevel 1 (
+    echo 启动失败：请确认 miku 环境已安装 fastapi/uvicorn（pip install fastapi uvicorn python-multipart）
+    pause
 )
-
-pause
