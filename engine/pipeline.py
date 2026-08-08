@@ -47,8 +47,12 @@ class ConversionResult:
 
 
 def convert(data: bytes, fmt: str, options: Options | None = None) -> ConversionResult:
-    opts = options or Options()
     score = parse_input(data, fmt)
+    return convert_score(score, options)
+
+
+def convert_score(score: Score, options: Options | None = None) -> ConversionResult:
+    opts = options or Options()
     melody, decomps = extract_melody(score, opts.chosen_voice, opts.include_accompaniment)
 
     original_midis = [n.midi for n in melody]

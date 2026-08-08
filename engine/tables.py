@@ -60,6 +60,9 @@ CHROMATIC_EXTENDED = {p for p in CHROMATIC_POSITIONS if p > C7}
 _DIA_BLOW = [60, 64, 67, 72, 76, 79, 84, 88, 91, 96]
 _DIA_DRAW = [62, 67, 71, 74, 77, 81, 83, 86, 89, 93]
 
+DIATONIC_BLOW_NOTES = _DIA_BLOW
+DIATONIC_DRAW_NOTES = _DIA_DRAW
+
 _L1_BENDS = [(1, "d", 1), (2, "d", 1), (2, "d", 2), (3, "d", 1), (3, "d", 2),
              (3, "d", 3), (4, "d", 1), (6, "d", 1), (8, "b", 1), (9, "b", 1), (10, "b", 1)]
 _L2_EXTRA = [(7, "d", 1), (8, "d", 1), (10, "d", 1), (7, "b", 1)]

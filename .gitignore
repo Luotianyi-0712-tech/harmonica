@@ -3,3 +3,5 @@ __pycache__/
 .pytest_cache/
 .venv/
 _smoke.musicxml
+frontend/node_modules/
+frontend/dist/
