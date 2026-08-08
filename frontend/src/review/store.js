@@ -26,6 +26,17 @@ export function buildReviewItems(result) {
       candidates: [s.replaced_midi, s.original_midi],
     })
   })
+  ;(result.decompositions || []).forEach((d, i) => {
+    items.push({
+      id: `decomp-${i}`,
+      kind: 'decomp',
+      action: d.action,
+      measure: d.measure,
+      detail: d.detail,
+      status: 'accepted',
+      reason: '',
+    })
+  })
   return items
 }
 

@@ -31,7 +31,7 @@ def export_midi(notes: list[Note], ppq: int = 480, fifths: int = 0,
                    (uspq >> 8) & 0xFF, uspq & 0xFF])
     body += bytes([0x00, 0xFF, 0x59, 0x02]) + struct.pack("bb", fifths, 0)
     nn, dd = meter
-    dd = {1: 0, 2: 1, 4: 2, 8: 3, 16: 4}[dd]
+    dd = {1: 0, 2: 1, 4: 2, 8: 3, 16: 4}.get(dd, 2)
     body += bytes([0x00, 0xFF, 0x58, 0x04, nn, dd, 0x18, 0x08])
     body += bytes([0x00, 0xFF, 0x2F, 0x00])
     track0 += struct.pack(">I", len(body)) + bytes(body)

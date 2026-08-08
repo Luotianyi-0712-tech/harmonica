@@ -1,5 +1,6 @@
 <script setup>
 import { computed } from 'vue'
+import { cellColors, computeLayout } from './layout.js'
 
 const props = defineProps({
   sheet: { type: Object, required: true },
@@ -7,23 +8,10 @@ const props = defineProps({
 })
 const emit = defineEmits(['note-click'])
 
-const SCALE = 26
 const ROW1_Y = 22
 const ROW2_Y = 44
-const PAD = 12
 
-const view = computed(() => {
-  const cells = props.sheet.cells
-  let x = PAD
-  const items = []
-  for (const c of cells) {
-    const w = Math.max(SCALE, c.duration * SCALE)
-    items.push({ ...c, x, w })
-    x += w
-  }
-  const width = Math.max(x + PAD, 600)
-  return { items, width }
-})
+const view = computed(() => computeLayout(props.sheet.cells))
 
 function breathArrow(c) {
   if (c.breath === 'blow') return '↑'
@@ -41,16 +29,8 @@ function breathColor(c) {
     <svg :width="view.width" height="96" xmlns="http://www.w3.org/2000/svg">
       <g v-for="c in view.items" :key="c.index">
         <rect :x="c.x" :y="4" :width="c.w - 2" height="76" rx="4"
-              :fill="c.highlight === 'bend' ? '#fffbeb'
-                     : c.highlight === 'sub' ? '#fef2f2'
-                     : c.highlight === 'shift' ? '#f1f5f9'
-                     : playingIndex === c.index ? '#ecfdf5'
-                     : '#ffffff'"
-              :stroke="playingIndex === c.index ? '#10b981'
-                       : c.highlight === 'bend' ? '#fcd34d'
-                       : c.highlight === 'sub' ? '#fca5a5'
-                       : c.highlight === 'shift' ? '#cbd5e1'
-                       : '#e5e7eb'"
+              :fill="cellColors(playingIndex === c.index ? 'playing' : c.highlight).fill"
+              :stroke="cellColors(playingIndex === c.index ? 'playing' : c.highlight).stroke"
               :stroke-width="playingIndex === c.index ? 2 : 1" @click="emit('note-click', c)"
               style="cursor:pointer" />
         <text :x="c.x + (c.w - 2) / 2" :y="ROW1_Y" text-anchor="middle"
@@ -67,8 +47,8 @@ function breathColor(c) {
         <text v-if="c.bend > 0" :x="c.x + (c.w - 2) / 2" :y="68" text-anchor="middle"
               font-size="11" fill="#b45309">弯{{ c.bend }}</text>
       </g>
-      <g v-for="(b, i) in sheet.barlines" :key="'b' + i">
-        <line :x1="PAD + b * SCALE" y1="10" :x2="PAD + b * SCALE" y2="78"
+      <g v-for="(b, i) in view.barlines" :key="'b' + i">
+        <line :x1="b.x" y1="10" :x2="b.x" y2="78"
               stroke="#d1d5db" stroke-width="1" />
       </g>
       <g v-for="(ch, i) in sheet.chords" :key="'c' + i">

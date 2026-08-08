@@ -6,6 +6,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -36,13 +37,32 @@ async def _engine_error_handler(request, exc: EngineError):
                                  "detail": exc.args[0] if exc.args else ""})
 
 
+@app.exception_handler(HTTPException)
+async def _http_error_handler(request, exc: HTTPException):
+    if isinstance(exc.detail, dict):
+        return JSONResponse(status_code=exc.status_code, content=exc.detail)
+    return JSONResponse(status_code=exc.status_code,
+                        content={"code": "ERR_HTTP", "message": str(exc.detail),
+                                 "detail": ""})
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_error_handler(request, exc: RequestValidationError):
+    first = exc.errors()[0] if exc.errors() else {}
+    return JSONResponse(status_code=400,
+                        content={"code": "ERR_VALIDATION",
+                                 "message": f"请求参数错误：{first.get('loc', '')}",
+                                 "detail": str(exc.errors()[:2])})
+
+
 def _opts(backend: str, bend_level: str, overblow: bool, harp_key_midi: int | None,
           chosen_voice: int | None, include_accompaniment: bool,
           transpose_semitones: int, apply_key_adaptation: str | None,
           suggest_adaptation: bool) -> Options:
     if backend not in _BACKENDS:
         raise HTTPException(status_code=400,
-                            detail={"code": "ERR_FORMAT", "message": f"未知后端：{backend}"})
+                            detail={"code": "ERR_FORMAT", "message": f"未知后端：{backend}",
+                                    "detail": ""})
     return Options(backend=backend, bend_level=bend_level, overblow=overblow,
                    harp_key_midi=harp_key_midi, chosen_voice=chosen_voice,
                    include_accompaniment=include_accompaniment,
@@ -80,17 +100,17 @@ async def _read_input(file: UploadFile | None, text: str | None,
         if resolved is None:
             raise HTTPException(status_code=400,
                                 detail={"code": "ERR_FORMAT",
-                                        "message": "无法识别文件格式，请指定 fmt"})
+                                        "message": "无法识别文件格式，请指定 fmt", "detail": ""})
         return data, resolved
     if text is not None and text.strip():
         if fmt is None:
             raise HTTPException(status_code=400,
                                 detail={"code": "ERR_FORMAT",
-                                        "message": "文本输入必须指定 fmt"})
+                                        "message": "文本输入必须指定 fmt", "detail": ""})
         return text.encode("utf-8"), fmt
     raise HTTPException(status_code=400,
                         detail={"code": "ERR_FORMAT",
-                                "message": "请提供乐谱文件或文本"})
+                                "message": "请提供乐谱文件或文本", "detail": ""})
 
 
 @app.post("/api/convert")
@@ -161,7 +181,8 @@ async def api_convert_tab(payload: ConvertTabRequest):
 @app.post("/api/midi-tab")
 async def api_midi_tab(payload: ConvertTabRequest):
     result = convert_score(_tab_score(payload), _tab_opts(payload.options))
-    return Response(export_midi(result.melody), media_type="audio/midi",
+    return Response(export_midi(result.melody, fifths=result.score.fifths),
+                    media_type="audio/midi",
                     headers={"Content-Disposition": "attachment; filename=result.mid"})
 
 
@@ -184,7 +205,8 @@ async def api_midi(
                  include_accompaniment, transpose_semitones,
                  apply_key_adaptation, suggest_adaptation)
     result = convert(data, resolved_fmt, opts)
-    return Response(export_midi(result.melody), media_type="audio/midi",
+    return Response(export_midi(result.melody, fifths=result.score.fifths),
+                    media_type="audio/midi",
                     headers={"Content-Disposition": "attachment; filename=result.mid"})
 
 

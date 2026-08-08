@@ -1,29 +1,17 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue'
-import { apiConvert, apiMidi, apiSamples, buildConvertForm, downloadBlob } from '../api.js'
+import { onMounted, ref, watch } from 'vue'
+import { apiConvert, apiMidi, apiSamples, buildConvertForm } from '../api.js'
 import ErrorCard from '../components/ErrorCard.vue'
-import { buildSheet, svgString, svgToPng, tabText } from '../sheet/layout.js'
 import SheetView from '../sheet/SheetView.vue'
 import ReviewPanel from '../review/ReviewPanel.vue'
-import { usePlayer } from '../synth/usePlayer.js'
-import {
-  allConfirmed, buildReviewItems, pendingCount, reviewReducer, unresolvedMarkers,
-} from '../review/store.js'
+import { useSheetResult } from '../composables/useSheetResult.js'
+import { KEYS, TRANSPOSE_OPTIONS } from '../constants.js'
 
 const samples = ref([])
 const sampleId = ref('')
 const fileInput = ref(null)
 const fileName = ref('')
-const result = ref(null)
-const sheet = ref(null)
-const loading = ref(false)
-const error = ref(null)
-const selectedNote = ref(null)
-const reviewItems = ref([])
 const lastInput = ref({ file: null, text: null, fmt: null })
-const busy = ref(false)
-
-const keys = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B']
 
 const options = ref({
   backend: 'chromatic',
@@ -36,27 +24,17 @@ const options = ref({
   include_accompaniment: false,
 })
 
-const confirmed = computed(() => allConfirmed(reviewItems.value))
-const pending = computed(() => pendingCount(reviewItems.value))
+const rs = useSheetResult({
+  convert: (opts) => apiConvert(buildConvertForm({ ...lastInput.value, options: opts })),
+  midi: (opts) => apiMidi(buildConvertForm({ ...lastInput.value, options: opts })),
+})
 
-const player = usePlayer()
-
-function timbreVariant() {
-  return options.value.backend === 'diatonic' ? 'ten-hole' : 'chromatic'
-}
-
-function playAll() {
-  if (player.playing.value) {
-    player.stop()
-    return
-  }
-  player.playSequence(result.value.melody, timbreVariant(), () => {})
-}
-
-function onNoteClick(cell) {
-  selectedNote.value = cell
-  if (cell.midi != null) player.playNote(cell.midi, timbreVariant())
-}
+let debounceTimer = null
+watch(options, () => {
+  if (!lastInput.value.file && !lastInput.value.text) return
+  clearTimeout(debounceTimer)
+  debounceTimer = setTimeout(() => rs.run({ ...options.value }), 300)
+}, { deep: true })
 
 onMounted(async () => {
   try {
@@ -64,7 +42,7 @@ onMounted(async () => {
     samples.value = body.samples || []
     if (samples.value.length) sampleId.value = samples.value[0].id
   } catch (e) {
-    error.value = { message: e.message }
+    rs.error.value = { message: e.message }
   }
 })
 
@@ -74,24 +52,9 @@ function pickFile(e) {
   sampleId.value = ''
 }
 
-async function run(file = null, text = null, fmt = null) {
-  loading.value = true
-  error.value = null
-  selectedNote.value = null
-  lastInput.value = { file, text, fmt }
-  try {
-    const fd = buildConvertForm({ file, text, fmt, options: options.value })
-    result.value = await apiConvert(fd)
-    sheet.value = buildSheet(result.value)
-    reviewItems.value = buildReviewItems(result.value)
-  } catch (e) {
-    result.value = null
-    sheet.value = null
-    reviewItems.value = []
-    error.value = { message: e.message, code: e.code || '' }
-  } finally {
-    loading.value = false
-  }
+async function run() {
+  if (!lastInput.value.file && !lastInput.value.text) return
+  await rs.run({ ...options.value })
 }
 
 async function loadSample() {
@@ -99,54 +62,23 @@ async function loadSample() {
   const s = samples.value.find((x) => x.id === sampleId.value)
   if (!s) return
   const res = await fetch(`/examples/${s.filename}`)
-  const blob = await res.blob()
-  run(blob, null, s.format)
+  lastInput.value = { file: await res.blob(), text: null, fmt: s.format }
+  fileName.value = s.title
+  await rs.run({ ...options.value })
 }
 
 function uploadFile() {
   const f = fileInput.value && fileInput.value.files && fileInput.value.files[0]
-  if (f) run(f, null, null)
+  if (!f) return
+  lastInput.value = { file: f, text: null, fmt: null }
+  rs.run({ ...options.value })
 }
 
 function voiceOptions() {
-  const n = result.value ? result.value.voice_count : 0
+  const n = rs.result.value ? rs.result.value.voice_count : 0
   const list = [{ value: -1, label: '默认（最高声部）' }]
   for (let i = 0; i < n; i++) list.push({ value: i, label: `声部 ${i + 1}` })
   return list
-}
-
-function reviewAction(type, id, midi) {
-  reviewItems.value = reviewReducer(reviewItems.value, { type, id, midi })
-}
-
-function locate(measure) {
-  const cell = sheet.value?.cells.find((c) => c.measure === measure)
-  if (cell) selectedNote.value = cell
-}
-
-async function copyText() {
-  const markers = unresolvedMarkers(reviewItems.value, result.value)
-  const text = [tabText(result.value), ...markers].join('\n')
-  await navigator.clipboard.writeText(text)
-  busy.value = '已复制文本 tab'
-}
-
-async function exportPng() {
-  const blob = await svgToPng(svgString(sheet.value))
-  downloadBlob(blob, 'harp-tab.png')
-  busy.value = '已下载 PNG'
-}
-
-async function exportMidi() {
-  const fd = buildConvertForm({
-    file: lastInput.value.file,
-    text: lastInput.value.text,
-    fmt: lastInput.value.fmt,
-    options: options.value,
-  })
-  const blob = await apiMidi(fd)
-  downloadBlob(blob, 'harp-tab.mid')
-  busy.value = '已下载 MIDI'
 }
 </script>
 
@@ -184,24 +116,19 @@ async function exportMidi() {
       </label>
       <label class="field">转调（半音）
         <select v-model="options.transpose_semitones">
-          <option :value="0">不转调（保持原调）</option>
-          <option :value="2">+2（C→D）</option>
-          <option :value="4">+4（C→E）</option>
-          <option :value="5">+5（C→F）</option>
-          <option :value="-2">-2（C→降B）</option>
-          <option :value="7">+7（C→G）</option>
+          <option v-for="t in TRANSPOSE_OPTIONS" :key="t.value" :value="t.value">{{ t.label }}</option>
         </select>
       </label>
       <label class="field" v-if="options.backend === 'diatonic'">换琴/换把位（音高不变）
         <select v-model="options.apply_key_adaptation">
           <option value="">不换琴（C 琴第 1 把位）</option>
-          <option v-for="k in keys" :key="k" :value="k">{{ k }} 调琴照吹</option>
+          <option v-for="k in KEYS" :key="k" :value="k">{{ k }} 调琴照吹</option>
         </select>
       </label>
       <label class="check" v-if="options.backend === 'diatonic'">
         <input type="checkbox" v-model="options.suggest_adaptation"> 显示换琴/把位建议
       </label>
-      <label class="field" v-if="result">旋律声部
+      <label class="field" v-if="rs.result.value">旋律声部
         <select v-model="options.chosen_voice">
           <option v-for="v in voiceOptions()" :key="v.value" :value="v.value">{{ v.label }}</option>
         </select>
@@ -209,55 +136,59 @@ async function exportMidi() {
       <label class="check">
         <input type="checkbox" v-model="options.include_accompaniment"> 加入伴奏声部
       </label>
+      <button class="ghost" @click="run" :disabled="!lastInput.file && !lastInput.text">重新转换</button>
     </div>
   </div>
 
-  <ErrorCard v-if="error" :message="error.message" :code="error.code" />
+  <ErrorCard v-if="rs.error.value" :message="rs.error.value.message" :code="rs.error.value.code" />
 
-  <div v-if="loading" class="loading">转换中…</div>
+  <div v-if="rs.loading.value" class="loading">转换中…</div>
 
-  <div v-else-if="result && sheet" class="card">
+  <div v-else-if="rs.result.value && rs.sheet.value" class="card">
     <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px">
-      <h2 style="margin:0;flex:1">{{ result.key_label }} · {{ result.harp_note }}</h2>
-      <button class="ghost" @click="copyText" :disabled="!confirmed">复制文本 tab</button>
-      <button class="ghost" @click="exportPng" :disabled="!confirmed">下载 PNG</button>
-      <button class="ghost" @click="exportMidi" :disabled="!confirmed">下载 MIDI</button>
+      <h2 style="margin:0;flex:1">{{ rs.result.value.key_label }} · {{ rs.result.value.harp_note }}</h2>
+      <button class="ghost" @click="rs.copyText" :disabled="!rs.confirmed.value">复制文本 tab</button>
+      <button class="ghost" @click="rs.exportPng" :disabled="!rs.confirmed.value">下载 PNG</button>
+      <button class="ghost" @click="rs.exportMidi" :disabled="!rs.confirmed.value">下载 MIDI</button>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;margin-bottom:12px;
                 padding:10px 12px;background:var(--surface-alt);border-radius:var(--radius)">
-      <button class="primary" @click="playAll">
-        {{ player.playing.value ? '停止' : '播放整曲' }}
+      <button class="primary" @click="rs.playAll(options.backend)">
+        {{ rs.player.playing.value ? '停止' : '播放整曲' }}
       </button>
       <label class="field" style="flex-direction:row;align-items:center;gap:8px;font-size:13px">
         速度
-        <input type="range" min="40" max="180" step="4" v-model.number="player.tempo.value"
+        <input type="range" min="40" max="180" step="4" v-model.number="rs.player.tempo.value"
                style="width:120px">
-        <span style="color:var(--text-faint)">{{ player.tempo.value }}</span>
+        <span style="color:var(--text-faint)">{{ rs.player.tempo.value }}</span>
       </label>
       <label class="check">
-        <input type="checkbox" v-model="player.metronome.value"> 节拍器
+        <input type="checkbox" v-model="rs.player.metronome.value"> 节拍器
       </label>
-      <span style="font-size:12.5px;color:var(--text-faint)">点击谱面任意音可单独试听（{{ timbreVariant() === 'ten-hole' ? '十孔音色' : '半音阶音色' }}）</span>
+      <span style="font-size:12.5px;color:var(--text-faint)">
+        点击谱面任意音可单独试听；参数修改后自动重算
+      </span>
     </div>
-    <SheetView :sheet="sheet" :playing-index="player.currentIndex.value" @note-click="onNoteClick" />
-    <div v-if="selectedNote" style="font-size:13px;color:var(--text-soft);margin-top:6px">
-      当前选中：{{ selectedNote.name }}（{{ selectedNote.tab }}）
+    <SheetView :sheet="rs.sheet.value" :playing-index="rs.player.currentIndex.value"
+               @note-click="(c) => rs.onNoteClick(c, options.backend)" />
+    <div v-if="rs.selectedNote.value" style="font-size:13px;color:var(--text-soft);margin-top:6px">
+      当前选中：{{ rs.selectedNote.value.name }}（{{ rs.selectedNote.value.tab }}）
     </div>
-    <div v-if="busy" style="font-size:13px;color:var(--accent-strong);margin-top:6px">{{ busy }}</div>
-    <div v-if="result.warnings.length" style="margin-top:12px;font-size:13px;color:var(--warn)">
-      <div v-for="(w, i) in result.warnings" :key="i">警告：{{ w }}</div>
+    <div v-if="rs.busy.value" style="font-size:13px;color:var(--accent-strong);margin-top:6px">{{ rs.busy.value }}</div>
+    <div v-if="rs.result.value.warnings.length" style="margin-top:12px;font-size:13px;color:var(--warn)">
+      <div v-for="(w, i) in rs.result.value.warnings" :key="i">警告：{{ w }}</div>
     </div>
-    <div v-if="result.suggestions.length" style="margin-top:8px;font-size:13px;color:var(--accent-strong)">
-      <div v-for="(s, i) in result.suggestions" :key="i">建议：{{ s }}</div>
+    <div v-if="rs.result.value.suggestions.length" style="margin-top:8px;font-size:13px;color:var(--accent-strong)">
+      <div v-for="(s, i) in rs.result.value.suggestions" :key="i">建议：{{ s }}</div>
     </div>
   </div>
 
   <div v-else class="empty-state">选择示例曲库中的曲子，或上传 MusicXML / MIDI / ABC 乐谱开始转换</div>
 
-  <ReviewPanel v-if="result && reviewItems.length"
-               :items="reviewItems" :confirmed="confirmed" :pending="pending"
-               @accept="reviewAction('accept', $event)"
-               @reject="reviewAction('reject', $event)"
-               @replace="reviewAction('replace', $event[0], $event[1])"
-               @locate="locate" />
+  <ReviewPanel v-if="rs.result.value && rs.reviewItems.value.length"
+               :items="rs.reviewItems.value" :confirmed="rs.confirmed.value" :pending="rs.pending.value"
+               @accept="rs.reviewAction('accept', $event)"
+               @reject="rs.reviewAction('reject', $event)"
+               @replace="rs.reviewAction('replace', $event[0], $event[1])"
+               @locate="rs.locate" />
 </template>

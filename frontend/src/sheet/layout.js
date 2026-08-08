@@ -9,18 +9,25 @@ export function buildSheet(result) {
   const names = result.note_names || []
   const tabs = result.tabs || []
   const cells = []
-  let beat = 0
+  const seenBend = new Set()
+  const seenSub = new Set()
+  const seenShift = new Set()
   const melody = result.melody || []
   for (let i = 0; i < tabs.length; i++) {
     const meta = parseTabMeta(tabs[i])
     const midi = melody[i] ? melody[i].midi : null
     let highlight = null
-    if (tabs[i] && bendTabs.has(tabs[i])) highlight = 'bend'
-    else if (midi != null && (result.substitutions || []).some((s) => s.replaced_midi === midi)) {
+    if (tabs[i] && bendTabs.has(tabs[i]) && !seenBend.has(tabs[i])) {
+      highlight = 'bend'
+      seenBend.add(tabs[i])
+    } else if (midi != null
+               && (result.substitutions || []).some((s) => s.replaced_midi === midi)
+               && !seenSub.has(midi)) {
       highlight = 'sub'
-    } else if ((result.decompositions || []).some(
-      (d) => d.action === 'octave_shift' && d.measure === melody[i]?.measure)) {
+      seenSub.add(midi)
+    } else if (melody[i] && shiftMeasures.has(melody[i].measure) && !seenShift.has(melody[i].measure)) {
       highlight = 'shift'
+      seenShift.add(melody[i].measure)
     }
     cells.push({
       index: i,
@@ -31,17 +38,13 @@ export function buildSheet(result) {
       bend: meta.bend,
       slide: meta.slide,
       highlight,
-      start: melody[i] ? melody[i].start : beat,
+      start: melody[i] ? melody[i].start : 0,
       duration: melody[i] ? melody[i].duration : 1,
       measure: melody[i] ? melody[i].measure : 0,
     })
-    beat += melody[i] ? melody[i].duration : 1
   }
-  const barlines = []
-  for (let m = 1; m <= 40; m++) barlines.push(m * 4)
   return {
     cells,
-    barlines: barlines.filter((b) => b < (melody.length ? melody[melody.length - 1].start + 4 : 4)),
     chords: (result.chord_labels || []).map(([start, label]) => ({ start, label })),
     keyLabel: result.key_label || '',
     harpNote: result.harp_note || '',
@@ -73,34 +76,47 @@ export function tabText(result) {
   return [...head, nameLine, tabLine].join('\n')
 }
 
-/** Shared cell layout for SVG rendering and PNG export. */
+/** Shared cell layout for SVG rendering and PNG export (bar lines from measures). */
 export function computeLayout(cells) {
   const SCALE = 26
   const PAD = 12
   let x = PAD
   const items = []
+  const barlines = []
+  let prevMeasure = null
   for (const c of cells) {
     const w = Math.max(SCALE, c.duration * SCALE)
+    if (prevMeasure !== null && c.measure !== prevMeasure) {
+      barlines.push({ x })
+    }
+    prevMeasure = c.measure
     items.push({ ...c, x, w })
     x += w
   }
-  return { items, width: Math.max(x + PAD, 600) }
+  return { items, width: Math.max(x + PAD, 600), barlines }
+}
+
+/** Cell highlight colors shared by the SVG view and the PNG export. */
+export function cellColors(highlight) {
+  const map = {
+    bend: { fill: '#fffbeb', stroke: '#fcd34d' },
+    sub: { fill: '#fef2f2', stroke: '#fca5a5' },
+    shift: { fill: '#f1f5f9', stroke: '#cbd5e1' },
+    playing: { fill: '#ecfdf5', stroke: '#10b981' },
+    default: { fill: '#ffffff', stroke: '#e5e7eb' },
+  }
+  return map[highlight] || map.default
 }
 
 /** Full SVG document string for a sheet (PNG export source). */
 export function svgString(sheet) {
-  const { items, width } = computeLayout(sheet.cells)
+  const { items, width, barlines } = computeLayout(sheet.cells)
   const ROW1_Y = 22
   const ROW2_Y = 44
   const parts = []
   for (const c of items) {
-    const fill = c.highlight === 'bend' ? '#fffbeb'
-      : c.highlight === 'sub' ? '#fef2f2'
-        : c.highlight === 'shift' ? '#f1f5f9' : '#ffffff'
-    const stroke = c.highlight === 'bend' ? '#fcd34d'
-      : c.highlight === 'sub' ? '#fca5a5'
-        : c.highlight === 'shift' ? '#cbd5e1' : '#e5e7eb'
-    parts.push(`<rect x="${c.x}" y="4" width="${c.w - 2}" height="76" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="1"/>`)
+    const colors = cellColors(c.highlight)
+    parts.push(`<rect x="${c.x}" y="4" width="${c.w - 2}" height="76" rx="4" fill="${colors.fill}" stroke="${colors.stroke}" stroke-width="1"/>`)
     parts.push(`<text x="${c.x + (c.w - 2) / 2}" y="${ROW1_Y}" text-anchor="middle" font-size="13" font-weight="600" fill="#111827">${c.name}</text>`)
     parts.push(`<text x="${c.x + (c.w - 2) / 2}" y="${ROW2_Y}" text-anchor="middle" font-size="12.5" font-family="monospace" fill="${c.highlight === 'sub' ? '#b91c1c' : '#374151'}">${c.tab}</text>`)
     const arrow = c.breath === 'blow' ? '↑' : c.breath === 'draw' ? '↓' : ''
@@ -109,8 +125,8 @@ export function svgString(sheet) {
     if (c.slide) parts.push(`<text x="${c.x + c.w - 12}" y="12" font-size="11" fill="#9333ea">滑</text>`)
     if (c.bend > 0) parts.push(`<text x="${c.x + (c.w - 2) / 2}" y="68" text-anchor="middle" font-size="11" fill="#b45309">弯${c.bend}</text>`)
   }
-  for (const b of sheet.barlines) {
-    parts.push(`<line x1="${12 + b * 26}" y1="10" x2="${12 + b * 26}" y2="78" stroke="#d1d5db" stroke-width="1"/>`)
+  for (const b of barlines) {
+    parts.push(`<line x1="${b.x}" y1="10" x2="${b.x}" y2="78" stroke="#d1d5db" stroke-width="1"/>`)
   }
   for (const ch of sheet.chords) {
     parts.push(`<text x="${12 + ch.start * 26 + 4}" y="92" font-size="12" font-weight="600" fill="#059669">${ch.label}</text>`)

@@ -24,8 +24,8 @@ if not exist "frontend\dist" (
     echo [1/2] 前端已构建，跳过
 )
 
-echo [2/2] 启动后端服务...
-start "" "http://127.0.0.1:8000"
+echo [2/2] 启动后端服务（浏览器 2 秒后自动打开）...
+start "" cmd /c "timeout /t 2 /nobreak >nul & start "" http://127.0.0.1:8000"""
 
 where conda >nul 2>nul
 if %errorlevel%==0 (

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { errorMessage } from '../api.js'
-import { buildSheet, parseTabMeta, tabText } from '../sheet/layout.js'
+import { buildSheet, computeLayout, parseTabMeta, tabText } from '../sheet/layout.js'
 
 const result = {
   key_label: 'C（无升降号）',
@@ -73,6 +73,20 @@ describe('buildSheet', () => {
     }
     const s = buildSheet(r)
     expect(s.cells[1].highlight).toBe('sub')
+  })
+})
+
+describe('computeLayout', () => {
+  it('places bar lines at measure boundaries', () => {
+    const cells = [
+      { index: 0, duration: 1, measure: 1 },
+      { index: 1, duration: 1, measure: 1 },
+      { index: 2, duration: 1, measure: 2 },
+    ]
+    const layout = computeLayout(cells)
+    expect(layout.items).toHaveLength(3)
+    expect(layout.barlines).toHaveLength(1)
+    expect(layout.items[2].x).toBe(layout.barlines[0].x)
   })
 })
 

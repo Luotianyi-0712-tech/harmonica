@@ -51,8 +51,15 @@ class TestConvert:
         r = client.post("/api/convert")
         assert r.status_code == 400
         body = r.json()
-        assert "code" in body["detail"]
-        assert "message" in body["detail"]
+        assert body["code"] == "ERR_FORMAT"
+        assert body["message"]
+
+    def test_validation_error_uniform_shape(self):
+        r = client.post("/api/convert-tab", json={"text": 123})
+        assert r.status_code == 400
+        body = r.json()
+        assert body["code"] == "ERR_VALIDATION"
+        assert body["message"]
 
     def test_bad_backend_rejected(self):
         r = client.post("/api/convert", files={"file": ("t.musicxml", TWINKLE)},

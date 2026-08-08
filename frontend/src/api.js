@@ -21,6 +21,15 @@ export async function apiConvertTab(payload) {
   return parseResponse(res)
 }
 
+export async function apiMidiTab(payload) {
+  const res = await fetch('/api/midi-tab', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+  return parseBlob(res)
+}
+
 export async function apiSamples() {
   const res = await fetch('/api/samples')
   return parseResponse(res)
@@ -28,9 +37,13 @@ export async function apiSamples() {
 
 export async function apiMidi(formData) {
   const res = await fetch('/api/midi', { method: 'POST', body: formData })
+  return parseBlob(res)
+}
+
+async function parseBlob(res) {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
-    throw new Error(body.message || `请求失败（${res.status}）`)
+    throw apiError(body, `请求失败（${res.status}）`)
   }
   return res.blob()
 }
@@ -38,19 +51,26 @@ export async function apiMidi(formData) {
 async function parseResponse(res) {
   const body = await res.json().catch(() => ({}))
   if (!res.ok) {
-    throw new Error(errorMessage(body))
+    throw apiError(body, `请求失败（${res.status}）`)
   }
   return body
 }
 
-export function errorMessage(body) {
+function apiError(body, fallback) {
+  const err = new Error(errorMessage(body, fallback))
+  err.code = body && body.code ? body.code : ''
+  return err
+}
+
+export function errorMessage(body, fallback = '请求失败') {
   if (body && typeof body === 'object') {
     if (body.message) return body.message
     if (body.detail && typeof body.detail === 'object' && body.detail.message) {
       return body.detail.message
     }
+    if (typeof body.detail === 'string' && body.detail) return body.detail
   }
-  return '请求失败'
+  return fallback
 }
 
 export function buildConvertForm({ file = null, text = null, fmt = null, options = {} }) {

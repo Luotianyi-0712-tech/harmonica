@@ -46,6 +46,8 @@
 - **架构**：Vue 3 + Vite 前端（localhost 静态页），FastAPI 后端包住 `engine`；前后端通过 JSON API 通信，前端不解析中文展示串（结构化字段优先，吸取评审教训）。
 - **API 契约**：
   - `POST /api/convert`：multipart 文件或文本输入 + Options（backend/bend_level/overblow/transpose/apply_key_adaptation/suggest_adaptation/chosen_voice/include_accompaniment）→ ConversionResult JSON（note_names/tabs/bends/substitutions/decompositions/warnings/suggestions/key_label/harp_note/chord_labels/backend 等结构化字段）
+  - `POST /api/convert-tab`：tab/音名文本 + Options（JSON body）→ ConversionResult JSON（栏目①主端点）
+  - `POST /api/midi-tab`：同 convert-tab 输入 → `application/octet-stream` SMF（栏目① MIDI 导出）
   - `POST /api/parse-tab`：tab 文本或音名谱文本 → 音符流 JSON（未知记法报错到具体 token）
   - `POST /api/midi`：音符流 + 参数 → `application/octet-stream` SMF
   - `GET /api/samples`：示例曲库清单（内置 4–5 首 MusicXML 资源随包分发）

@@ -10,7 +10,7 @@ import re
 
 from .model import EngineError, Note, Voice, ERR_FORMAT
 from .tables import (CHROMATIC_POSITIONS, DIATONIC_BLOW_NOTES, DIATONIC_DRAW_NOTES,
-                     DIATONIC_L2, DIATONIC_L3, _PC)
+                     DIATONIC_L2, DIATONIC_L3)
 
 _TENHOLE_TAB_TO_MIDI: dict[str, int] = {}
 for _i, _p in enumerate(DIATONIC_BLOW_NOTES):

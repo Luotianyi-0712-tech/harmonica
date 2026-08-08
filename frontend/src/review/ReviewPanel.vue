@@ -1,15 +1,12 @@
 <script setup>
+import { noteName } from './store.js'
+
 defineProps({
   items: { type: Array, required: true },
   confirmed: { type: Boolean, required: true },
   pending: { type: Number, required: true },
 })
 const emit = defineEmits(['accept', 'reject', 'replace', 'locate'])
-
-function label(midi) {
-  const pcs = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
-  return `${pcs[((midi % 12) + 12) % 12]}${Math.floor(midi / 12) - 1}`
-}
 </script>
 
 <template>
@@ -36,29 +33,38 @@ function label(midi) {
       <tbody>
         <tr v-for="it in items" :key="it.id"
             :style="{ background: it.status === 'rejected' ? 'var(--danger-pale)' : 'transparent' }">
-          <td style="padding:6px">{{ it.kind === 'bend' ? '弯音点' : '改音点' }}</td>
+          <td style="padding:6px">
+            {{ it.kind === 'bend' ? '弯音点' : it.kind === 'sub' ? '改音点' : '拆解点' }}
+          </td>
           <td style="padding:6px;cursor:pointer" @click="emit('locate', it.measure)">第 {{ it.measure }} 小节</td>
           <td style="padding:6px">
-            <template v-if="it.kind === 'bend'">{{ label(it.note_midi) }} → {{ it.tab }}</template>
-            <template v-else>{{ label(it.original_midi) }} → {{ label(it.replaced_midi) }}</template>
-            <span v-if="it.status === 'rejected'" style="color:var(--danger)">（未解决）</span>
+            <template v-if="it.kind === 'bend'">{{ noteName(it.note_midi) }} → {{ it.tab }}</template>
+            <template v-else-if="it.kind === 'sub'">
+              {{ noteName(it.original_midi) }} → {{ noteName(it.replaced_midi) }}
+              <span v-if="it.status === 'rejected'" style="color:var(--danger)">（未解决）</span>
+            </template>
+            <template v-else>{{ it.action }}<span style="color:var(--text-faint)"> {{ it.detail }}</span></template>
           </td>
           <td style="padding:6px;color:var(--text-soft)">{{ it.reason }}</td>
           <td style="padding:6px">
-            <template v-if="it.kind === 'sub' && it.status === 'pending'">
-              <select v-model="it.replacement" @change="emit('replace', it.id, Number(it.replacement))">
-                <option v-for="c in it.candidates" :key="c" :value="c">{{ label(c) }}</option>
+            <template v-if="it.kind === 'sub'">
+              <select :value="it.replacement != null ? it.replacement : it.replaced_midi"
+                      @change="emit('replace', it.id, Number($event.target.value))">
+                <option v-for="c in it.candidates" :key="c" :value="c">{{ noteName(c) }}</option>
               </select>
-              <button class="ghost" style="margin-left:6px" @click="emit('accept', it.id)">接受</button>
-              <button class="ghost" style="margin-left:6px" @click="emit('reject', it.id)">拒绝</button>
+              <button v-if="it.status === 'pending'" class="ghost" style="margin-left:6px"
+                      @click="emit('accept', it.id)">接受</button>
+              <button v-if="it.status === 'pending'" class="ghost" style="margin-left:6px"
+                      @click="emit('reject', it.id)">拒绝</button>
+              <span v-if="it.status === 'accepted'" style="color:var(--accent-strong);margin-left:6px">
+                {{ it.replacement != null && it.replacement !== it.replaced_midi ? '已应用候选' : '已接受' }}
+              </span>
             </template>
-            <span v-else-if="it.kind === 'sub'" style="color:var(--accent-strong)">
-              {{ it.status === 'accepted' ? '已接受' : '已拒绝' }}
-            </span>
-            <span v-else-if="it.status === 'pending'">
-              <button class="ghost" @click="emit('accept', it.id)">确认</button>
-            </span>
-            <span v-else style="color:var(--accent-strong)">已确认</span>
+            <template v-else-if="it.kind === 'bend'">
+              <button v-if="it.status === 'pending'" class="ghost" @click="emit('accept', it.id)">确认</button>
+              <span v-else style="color:var(--accent-strong)">已确认</span>
+            </template>
+            <span v-else style="color:var(--text-faint)">只读</span>
           </td>
         </tr>
       </tbody>

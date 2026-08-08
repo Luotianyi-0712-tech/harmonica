@@ -28,20 +28,17 @@ export function usePlayer() {
     seq = buildTimeline(melody, tempo.value, variant)
     playing.value = true
     currentIndex.value = -1
-    const beatsPerClick = metronome.value ? 1 : 0
+    const withClick = metronome.value
     const start = c.currentTime + 0.1
     for (let i = 0; i < seq.length; i++) {
       const evt = seq[i]
       const t = start + evt.startSec
-      const to = setTimeout(() => {
+      setTimeout(() => {
         scheduleNote(c, evt)
         currentIndex.value = i
         if (onTick) onTick(i)
       }, (evt.startSec * 1000) - 40)
-      if (beatsPerClick > 0) {
-        scheduleClick(c, t)
-        i += beatsPerClick - 1
-      }
+      if (withClick) scheduleClick(c, t)
     }
     const total = (seq.length ? seq[seq.length - 1].startSec + seq[seq.length - 1].durSec : 0) + 0.3
     timer = setTimeout(() => {
