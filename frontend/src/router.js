@@ -1,7 +1,6 @@
 import { ref } from 'vue'
 
 export const NAV_ITEMS = [
-  { key: 'bird-tap', label: '斑鸠 Tap' },
   { key: 'harp-tabs', label: '口琴谱互转' },
   { key: 'convert', label: '钢琴·吉他谱 → 口琴谱' },
   { key: 'audio', label: '音频 → 口琴谱' },
@@ -17,7 +16,7 @@ export function useHashRoute() {
 
 function hashToKey() {
   const h = window.location.hash.replace('#/', '').replace('#', '')
-  return NAV_ITEMS.some((n) => n.key === h) ? h : 'bird-tap'
+  return NAV_ITEMS.some((n) => n.key === h) ? h : 'convert'
 }
 
 export function navigate(key) {
