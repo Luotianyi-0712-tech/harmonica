@@ -3,6 +3,7 @@ import { ref } from 'vue'
 export const NAV_ITEMS = [
   { key: 'harp-tabs', label: '口琴谱互转' },
   { key: 'convert', label: '钢琴·吉他谱 → 口琴谱' },
+  { key: 'omr', label: '图片 → 简谱' },
   { key: 'audio', label: '音频 → 口琴谱' },
 ]
 

@@ -35,6 +35,36 @@ export async function apiSamples() {
   return parseResponse(res)
 }
 
+export async function apiOmrEngines() {
+  const res = await fetch('/api/omr/engines')
+  return parseResponse(res)
+}
+
+export async function apiOmr(formData) {
+  const res = await fetch('/api/omr', { method: 'POST', body: formData })
+  return parseResponse(res)
+}
+
+export async function apiOmrMidi(musicxml) {
+  const res = await fetch('/api/omr/midi', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ musicxml }),
+  })
+  return parseBlob(res)
+}
+
+export function buildOmrForm({ file, engine = '', chosen_voice = null,
+                               include_accompaniment = false, tempo = 90 }) {
+  const fd = new FormData()
+  fd.append('file', file)
+  if (engine) fd.append('engine', engine)
+  if (chosen_voice != null && chosen_voice >= 0) fd.append('chosen_voice', String(chosen_voice))
+  fd.append('include_accompaniment', include_accompaniment ? 'true' : 'false')
+  fd.append('tempo', String(tempo))
+  return fd
+}
+
 export async function apiMidi(formData) {
   const res = await fetch('/api/midi', { method: 'POST', body: formData })
   return parseBlob(res)

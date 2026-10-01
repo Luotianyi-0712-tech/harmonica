@@ -1,0 +1,20 @@
+# Core web app dependencies (harmonica tab engine + OMR orchestration).
+# The engine itself is pure stdlib; these are only for serving the API + uploads.
+fastapi>=0.110
+uvicorn[standard]>=0.27
+python-multipart>=0.0.9
+pydantic>=2.6
+
+# --- OMR engines (optional, heavy; install what you need) -----------------
+# Each backs one engine in engine/omr/. They are OPTIONAL: the web app starts
+# without them and the /api/omr/engines endpoint reports which are available.
+# The registry falls back across whatever is installed.
+#
+#   homr     - deep-learning OMR, best on photos.  pip install homr
+#   oemer    - deep-learning OMR (TensorFlow).      pip install oemer
+#   audiveris- Java CLI for clean printed PDFs; install the Java package and put
+#              `audiveris` on PATH (not a pip package).
+#
+# Uncomment to bake into an image:
+# homr
+# oemer

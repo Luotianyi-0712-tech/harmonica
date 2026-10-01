@@ -4,11 +4,12 @@ import { NAV_ITEMS, useHashRoute, navigate } from './router.js'
 import ConvertPage from './pages/ConvertPage.vue'
 import HarpTabsPage from './pages/HarpTabsPage.vue'
 import AudioPage from './pages/AudioPage.vue'
+import OMRPage from './pages/OMRPage.vue'
 
 const route = useHashRoute()
 const page = computed(() => route.value)
 
-const pages = { convert: ConvertPage, 'harp-tabs': HarpTabsPage, audio: AudioPage }
+const pages = { convert: ConvertPage, 'harp-tabs': HarpTabsPage, audio: AudioPage, omr: OMRPage }
 </script>
 
 <template>

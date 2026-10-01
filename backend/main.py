@@ -17,8 +17,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from engine.export import export_midi
+from engine.jianpu import from_score as jianpu_from_score
+from engine.jianpu import to_svg as jianpu_to_svg
+from engine.melody import extract_melody
 from engine.model import EngineError, Note, Score, Voice
 from engine.numbertab import number_tokens
+from engine.omr import engine_status as omr_engine_status
+from engine.omr import recognize as omr_recognize
+from engine.parsing import parse_input
 from engine.pipeline import Options, convert, convert_score
 from engine.tabparse import parse_tab
 from engine.transpose import tonic_pc
@@ -233,6 +239,94 @@ async def api_samples():
                 out.append({"id": p.stem, "title": _pretty(p.stem),
                             "format": _FMT_BY_EXT[ext], "filename": p.name})
     return {"samples": out}
+
+
+# --- OMR: image/PDF -> MusicXML (staff) -> jianpu -------------------------
+
+def _omr_payload(musicxml: bytes, report, chosen_voice: int | None,
+                 include_accompaniment: bool, tempo: int) -> dict:
+    """Build the OMR response: staff MusicXML + jianpu IR + SVG.
+
+    Honours the degradation contract: if jianpu conversion fails we still return
+    the recognised staff notation (MusicXML) and set ``jianpu`` to None so the UI
+    can say "已识别为钢琴谱（未能生成简谱）".
+    """
+    score = parse_input(musicxml, "musicxml")
+    melody, decomps = extract_melody(score, chosen_voice, include_accompaniment)
+    payload = {
+        "engine": report.result.engine if report.result else "",
+        "engine_version": report.result.engine_version if report.result else "",
+        "attempted": report.attempted,
+        "omr_errors": report.errors,
+        "musicxml": musicxml.decode("utf-8", "replace"),
+        "voice_count": len(score.voices),
+        "key_label": _key_label_of(score),
+        "tonic_pc": tonic_pc(score.fifths, score.mode),
+        "meter": score.meter,
+        "warnings": list(score.warnings),
+        "note_names": [n.midi for n in melody],
+        "melody": [{"midi": n.midi, "start": n.start, "duration": n.duration,
+                    "measure": n.measure} for n in melody],
+        "decompositions": [{"action": d.action, "measure": d.measure}
+                           for d in decomps],
+        "jianpu": None,
+        "jianpu_svg": None,
+    }
+    try:
+        js = jianpu_from_score(score, chosen_voice or 0, tempo=tempo)
+        payload["jianpu"] = {
+            "title": js.title, "key_label": js.key_label, "meter": js.meter,
+            "tempo": js.tempo,
+            "events": [vars(e) for e in js.events],
+            "warnings": js.warnings,
+        }
+        payload["jianpu_svg"] = jianpu_to_svg(js)
+    except Exception as exc:  # degrade to staff-only, never fail the request
+        payload["warnings"].append(f"简谱生成失败，已退化为钢琴谱：{exc}")
+    return payload
+
+
+def _key_label_of(score) -> str:
+    from engine.transpose import key_label
+    return key_label(score.fifths, score.mode)
+
+
+@app.get("/api/omr/engines")
+async def api_omr_engines():
+    return {"engines": omr_engine_status()}
+
+
+@app.post("/api/omr")
+async def api_omr(
+        file: UploadFile = File(...),
+        engine: str | None = Form(None),
+        chosen_voice: int | None = Form(None),
+        include_accompaniment: bool = Form(False),
+        tempo: int = Form(90)):
+    data = await file.read()
+    report = omr_recognize(data, filename=file.filename or "",
+                           engine=engine or None)
+    if not report.ok:
+        raise HTTPException(status_code=422, detail={
+            "code": "ERR_OMR",
+            "message": "乐谱识别失败：未能从图片提取出 MusicXML",
+            "detail": "; ".join(report.errors) or "all engines failed"})
+    payload = _omr_payload(report.result.musicxml, report, chosen_voice,
+                           include_accompaniment, tempo)
+    return payload
+
+
+class OmrMidiRequest(BaseModel):
+    musicxml: str
+
+
+@app.post("/api/omr/midi")
+async def api_omr_midi(payload: OmrMidiRequest):
+    score = parse_input(payload.musicxml.encode("utf-8"), "musicxml")
+    melody, _ = extract_melody(score, None, False)
+    return Response(export_midi(melody, fifths=score.fifths),
+                    media_type="audio/midi",
+                    headers={"Content-Disposition": "attachment; filename=score.mid"})
 
 
 _examples_static = ROOT / "examples"
