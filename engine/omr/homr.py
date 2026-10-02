@@ -1,9 +1,12 @@
-"""homr adapter — deep-learning OMR (improved oemer), good on photos.
+"""homr adapter — deep-learning OMR (opencv + ONNX), good on photos and scans.
 
-homr ships a console entry point and a Python package. We drive the CLI so the
-heavy TensorFlow runtime stays out of the web process; if the CLI is absent we
-fall back to the importable API. The exact command is overridable via the
-``HOMR_CMD`` environment variable for deployment flexibility.
+homr 0.7.x CLI contract (verified against ``homr --help`` and ``homr/main.py``):
+    homr <image>            # positional input, writes <image_stem>.musicxml
+                            # *next to the input*, via replace_extension()
+There is no ``-o`` flag; output is always ``<stem>.musicxml`` beside the input.
+First run downloads ONNX weights automatically (``homr --init`` pre-fetches).
+We shell out so the ONNX runtime stays out of the web process. The command is
+overridable via ``HOMR_CMD``.
 """
 from __future__ import annotations
 
@@ -32,7 +35,7 @@ class HomrEngine(OMREngine):
         exe = self.command.split()[0]
         if shutil.which(exe):
             return True
-        try:  # pragma: no cover - depends on environment
+        try:  # fall back to an importable homr (python -m homr)
             import homr  # noqa: F401
             return True
         except Exception:
@@ -46,29 +49,25 @@ class HomrEngine(OMREngine):
         with tempfile.TemporaryDirectory() as td:
             src = Path(td) / f"input{suffix}"
             src.write_bytes(data)
-            out = Path(td) / "out.musicxml"
-            cmd = [*self.command.split(), str(src), "-o", str(out)]
+            out = src.with_suffix(".musicxml")   # homr writes next to the input
+            exe = self.command.split()[0]
+            if shutil.which(exe):
+                cmd = [*self.command.split(), str(src)]
+            else:  # importable but no console script
+                cmd = ["python", "-m", "homr", str(src)]
             try:
-                proc = subprocess.run(cmd, capture_output=True, timeout=600)
+                proc = subprocess.run(cmd, capture_output=True, timeout=900,
+                                      cwd=td)
             except (OSError, subprocess.TimeoutExpired) as exc:
                 raise OMRRecognitionError(f"homr failed to run: {exc}") from exc
 
-            musicxml = b""
-            if out.exists():
-                musicxml = out.read_bytes()
-            elif proc.stdout and _looks_like_musicxml(proc.stdout):
+            musicxml = out.read_bytes() if out.exists() else b""
+            if not _looks_like_musicxml(musicxml) and proc.stdout and \
+                    _looks_like_musicxml(proc.stdout):
                 musicxml = proc.stdout
             if not _looks_like_musicxml(musicxml):
                 err = (proc.stderr or b"").decode("utf-8", "replace")[:400]
                 raise OMRRecognitionError(
                     f"homr produced no MusicXML: {err or 'unknown error'}")
         return OMRResult(musicxml=musicxml, engine=self.name,
-                         source=filename, engine_version=_version())
-
-
-def _version() -> str:
-    try:
-        import homr  # pragma: no cover
-        return str(getattr(homr, "__version__", ""))
-    except Exception:
-        return ""
+                         source=filename, engine_version="0.7")

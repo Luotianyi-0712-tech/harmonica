@@ -159,3 +159,91 @@ def _wrap_svg(width: float, height: float, body: list[str],
         f'<rect width="100%" height="100%" fill="#fff"/>'
         + "".join(head) + "".join(body) + "</svg>"
     )
+
+
+# --- optional PNG rendering (Pillow) --------------------------------------
+# Same layout as the SVG, rasterised server-side so the API can return a PNG
+# without a browser canvas. Pillow is imported lazily; SVG remains the default.
+
+def to_png(score: JianpuScore, *, measures_per_line: int = 4,
+           scale: float = 2.0) -> bytes:
+    """Render a :class:`JianpuScore` to PNG bytes via Pillow."""
+    from io import BytesIO
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    measures = score.measures()
+    widths = [max(COL, sum(_advance(e) for e in m)) for m in measures] or [COL]
+    ncols = measures_per_line if measures else 1
+    rows = (len(measures) + ncols - 1) // ncols if measures else 1
+    W = int((PAD_X * 2 + sum(widths[:ncols])) * scale)
+    H = int((PAD_Y + ROW_H * rows + 30) * scale)
+
+    img = Image.new("RGB", (W, H), "#ffffff")
+    d = ImageDraw.Draw(img)
+    font = _load_font(int(DIGIT_SIZE * scale))
+    sub = _load_font(int(SUB_SIZE * scale))
+    small = _load_font(int(16 * scale))
+
+    if score.title:
+        d.text((PAD_X * scale, 20 * scale), score.title, fill="#111", font=font)
+    y0 = PAD_Y * scale
+    for r in range(rows):
+        y = y0 + r * ROW_H * scale
+        x = PAD_X * scale
+        a, b = r * ncols, min((r + 1) * ncols, len(measures))
+        if a < len(measures):
+            d.text((x - 34 * scale, y - 34 * scale),
+                   f"({measures[a][0].measure or a + 1})", fill="#888", font=small)
+        for mi in range(a, b):
+            m = measures[mi]
+            cx = x
+            for i, e in enumerate(m):
+                _draw_event_png(d, cx, y, e, m, i, font, sub, scale)
+                cx += _advance(e) * scale
+            d.line([(x + widths[mi] * scale - 6 * scale, y - 40 * scale),
+                    (x + widths[mi] * scale - 6 * scale, y + 22 * scale)],
+                   fill="#111", width=max(1, int(1.6 * scale)))
+            x += widths[mi] * scale
+
+    buf = BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _load_font(size: int):
+    from PIL import ImageFont
+    for name in ("DejaVuSans.ttf", "arial.ttf", "segoeui.ttf"):
+        try:
+            return ImageFont.truetype(name, size)
+        except Exception:
+            continue
+    try:
+        return ImageFont.load_default(size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _draw_event_png(d, x, y, e, measure, i, font, sub, scale) -> None:
+    glyph = _digit(e)
+    if e.acc:
+        d.text((x - 12 * scale, y - 16 * scale), e.acc, fill="#111", font=sub)
+    d.text((x, y), glyph, fill="#111", font=font)
+    for k in range(e.dots):
+        cx = x + DIGIT_SIZE * 0.62 * scale + k * 9 * scale
+        cy = y - 6 * scale
+        d.ellipse([cx - 2.6 * scale, cy - 2.6 * scale, cx + 2.6 * scale, cy + 2.6 * scale], fill="#111")
+    dx = x + DIGIT_SIZE * 0.72 * scale + 10 * scale * e.dots
+    for _ in range(e.dashes):
+        d.line([(dx, y - 6 * scale), (dx + 22 * scale, y - 6 * scale)], fill="#111", width=max(1, int(2.4 * scale)))
+        dx += 28 * scale
+    for k in range(abs(e.oct)):
+        cy = (y - 34 * scale - k * 11 * scale) if e.oct > 0 else (y + 18 * scale + k * 11 * scale)
+        cx = x + DIGIT_SIZE * 0.32 * scale
+        d.ellipse([cx - 2.4 * scale, cy - 2.4 * scale, cx + 2.4 * scale, cy + 2.4 * scale], fill="#111")
+    if e.underlines > 0:
+        shared = (i + 1 < len(measure) and measure[i + 1].beam_group == e.beam_group and e.beam_group >= 0)
+        span = (_advance(e) + 4) if shared else (_advance(e) * 0.7)
+        for u in range(e.underlines):
+            uy = y + 12 * scale + u * 7 * scale
+            d.line([(x, uy), (x + span * scale, uy)], fill="#111", width=max(1, int(2 * scale)))
