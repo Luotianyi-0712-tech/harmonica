@@ -1,0 +1,22 @@
+# Audio L1 (M8) — optional heavy dependencies for /api/jobs/audio.
+# Core web app (requirements.txt) stays small: without these the audio job
+# returns ERR_AUDIO_DECODE "引擎未安装" and the rest of the site is unaffected.
+#
+# Install:  .venv/bin/pip install -r requirements-audio.txt
+#           .venv/bin/pip install --no-deps basic-pitch==0.4.0
+
+onnxruntime>=1.17   # basic-pitch ONNX backend (already used by the OMR engines)
+av>=19.0            # PyAV wheels bundle FFmpeg → mp3/m4a/aac without system ffmpeg (py>=3.12)
+soundfile>=0.12     # wav/flac/ogg read fallback (wheels bundle libsndfile)
+librosa>=1.0        # pyin F0 tracking + beat_track (pulls numba/llvmlite, ~200 MB installed)
+pretty_midi>=0.2.9  # basic-pitch returns PrettyMIDI; imported at module load
+mir_eval>=0.6       # required at import time by basic_pitch.note_creation
+resampy>=0.2.2      # ditto (used by basic_pitch.note_creation)
+music21>=9          # Krumhansl-Schmuckler key detection (pure Python)
+
+# basic-pitch 0.4.0 on Python 3.12:
+#   `pip install basic-pitch` tries tensorflow<2.15.1, which has no cp312 wheel,
+#   so pip backtracks into building numpy 1.x from source and fails.
+#   Install without dependencies; engine/audio/transcribe.py drives the bundled
+#   ONNX model (nmp.onnx, 230 KB) through onnxruntime, which is already in the venv.
+# pip install --no-deps basic-pitch==0.4.0

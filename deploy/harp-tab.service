@@ -1,0 +1,22 @@
+[Unit]
+Description=Harmonica Sheet Studio v2 (FastAPI + OMR/audio jobs)
+After=network.target
+
+[Service]
+Type=simple
+User=luo
+Group=luo
+WorkingDirectory=/home/luo/Desktop/新建文件夹
+Environment=HARP_DATA_DIR=/home/luo/harp-tab-data
+Environment=LIBRARY_DB=/home/luo/harp-tab-data/library.db
+Environment=LIBRARY_MAX_BYTES=20GB
+Environment=PYTHONUNBUFFERED=1
+Environment=HARP_WARMUP=1
+ExecStart=/home/luo/Desktop/新建文件夹/.venv/bin/uvicorn backend.main:app --host 127.0.0.1 --port 8010 --log-level warning
+Restart=always
+RestartSec=3
+MemoryMax=5G
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

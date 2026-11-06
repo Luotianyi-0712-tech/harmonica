@@ -23,7 +23,7 @@ CSS = """
   .tie { stroke: #222; stroke-width: 2.5; fill: none; }
   .tuplet { fill: #222; font-weight: 600; }
   .header { font-weight: 700; fill: #111; }
-  .meta { fill: #333; }
+  .meta { fill: #333; font-family: 'DejaVu Sans', 'Noto Sans CJK SC', sans-serif; }
   .footer { fill: #888; }
 """
 
@@ -37,9 +37,12 @@ def _svg_item(item: dict) -> str:
     if t == "text":
         cls = escape(str(item.get("class", "")))
         size = item.get("size", 34)
-        anchor = ' text-anchor="middle"' if cls == "header" else ""
+        anchor = item.get("anchor", "start")
+        attr = ""
+        if anchor in ("middle", "end"):
+            attr = f' text-anchor="{anchor}"'
         return (f'<text x="{item["x"]}" y="{item["y"]}" font-size="{size}" '
-                f'class="{cls}"{anchor}>{escape(str(item.get("text", "")))}</text>')
+                f'class="{cls}"{attr}>{escape(str(item.get("text", "")))}</text>')
     if t == "dot":
         return (f'<circle cx="{item["cx"]}" cy="{item["cy"]}" '
                 f'r="{item["r"]}" class="{escape(str(item.get("class", "")))}"/>')
@@ -53,20 +56,37 @@ def _svg_item(item: dict) -> str:
                 f'{item["x2"]} {item["y2"]}" class="tie"/>')
     if t == "barline":
         style = item.get("style", "single")
-        x = item["x"]
+        x, y1, y2 = item["x"], item["y1"], item["y2"]
+
+        def bar(dx: float, width: float) -> str:
+            return (f'<line x1="{x + dx}" y1="{y1}" x2="{x + dx}" y2="{y2}" '
+                    f'stroke-width="{width}" class="barline"/>')
+
+        def dots(dx: float) -> str:
+            cy1, cy2 = (y1 + y2) / 2 - 16, (y1 + y2) / 2 + 16
+            return (f'<circle cx="{x + dx}" cy="{cy1}" r="5" fill="#222"/>'
+                    f'<circle cx="{x + dx}" cy="{cy2}" r="5" fill="#222"/>')
+
         if style == "end":
-            return (f'<line x1="{x}" y1="{item["y1"]}" x2="{x}" y2="{item["y2"]}" '
-                    f'stroke-width="2" class="barline"/>'
-                    f'<line x1="{x - 9}" y1="{item["y1"]}" x2="{x - 9}" '
-                    f'y2="{item["y2"]}" stroke-width="7" class="barline"/>')
-        return (f'<line x1="{x}" y1="{item["y1"]}" x2="{x}" y2="{item["y2"]}" '
-                f'stroke-width="2" class="barline"/>')
+            return bar(-9, 7) + bar(0, 2)
+        if style == "double":
+            return bar(-8, 2) + bar(0, 2)
+        if style == "repeat_start":
+            return bar(0, 7) + bar(9, 2) + dots(18)
+        if style == "repeat_end":
+            return bar(-9, 2) + bar(0, 7) + dots(-18)
+        return bar(0, 2)
     if t == "tuplet":
-        return (f'<text x="{item["x"] + item["width"] / 2}" y="{item["y"]}" '
-                f'font-size="30" text-anchor="middle" class="tuplet">'
+        x, y, w = item["x"], item["y"], item["width"]
+        base, top = y + 12, y + 4
+        return (f'<text x="{x + w / 2}" y="{y}" font-size="30" '
+                f'text-anchor="middle" class="tuplet">'
                 f'{escape(str(item.get("text", "3")))}</text>'
-                f'<line x1="{item["x"]}" y1="{item["y"] + 10}" '
-                f'x2="{item["x"] + item["width"]}" y2="{item["y"] + 10}" '
+                f'<line x1="{x}" y1="{base}" x2="{x + w}" y2="{base}" '
+                f'stroke="#222" stroke-width="2"/>'
+                f'<line x1="{x}" y1="{base}" x2="{x}" y2="{top}" '
+                f'stroke="#222" stroke-width="2"/>'
+                f'<line x1="{x + w}" y1="{base}" x2="{x + w}" y2="{top}" '
                 f'stroke="#222" stroke-width="2"/>')
     return ""
 
@@ -98,6 +118,9 @@ def _font(size: int):
         "DejaVuSans.ttf",
     ):
         try:
+            # Noto CJK TTC: index 2 is the Simplified Chinese face (SC).
+            if path.endswith(".ttc"):
+                return ImageFont.truetype(path, size, index=2)
             return ImageFont.truetype(path, size)
         except Exception:
             continue
@@ -112,6 +135,9 @@ def _font_dejavu(size: int):
     for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                  "DejaVuSans.ttf"):
         try:
+            # Noto CJK TTC: index 2 is the Simplified Chinese face (SC).
+            if path.endswith(".ttc"):
+                return ImageFont.truetype(path, size, index=2)
             return ImageFont.truetype(path, size)
         except Exception:
             continue
@@ -132,13 +158,11 @@ def layout_to_png(doc: dict) -> bytes:
         if t == "text":
             size = int(item.get("size", 34))
             text = str(item.get("text", ""))
-            if "♩" in text:
-                font = _font_dejavu(size)
-            else:
-                font = fonts.get(size) or fonts.setdefault(size, _font(size))
+            font = fonts.get(size) or fonts.setdefault(size, _font(size))
             cls = item.get("class", "")
             fill = "#888888" if cls == "footer" else ("#666666" if cls == "rest" else "#111111")
-            anchor = "ms" if cls == "header" else "ls"
+            anchor = {"middle": "ms", "end": "rs"}.get(
+                item.get("anchor", "start"), "ls")
             try:
                 d.text((item["x"], item["y"]), text,
                        font=font, fill=fill, anchor=anchor)
@@ -153,24 +177,52 @@ def layout_to_png(doc: dict) -> bytes:
             d.line([(item["x1"], item["y1"]), (item["x2"], item["y2"])],
                    fill="#111111", width=max(1, int(item.get("width", 3))))
         elif t == "arc":
-            d.line([(item["x1"], item["y1"]), (item["cx"], item["cy"]),
-                    (item["x2"], item["y2"])], fill="#222222", width=2)
+            # smooth quadratic Bezier (no graphics library needed)
+            x1, y1 = float(item["x1"]), float(item["y1"])
+            cx, cy = float(item["cx"]), float(item["cy"])
+            x2, y2 = float(item["x2"]), float(item["y2"])
+            points = []
+            for k in range(25):
+                u = k / 24.0
+                v = 1.0 - u
+                points.append((v * v * x1 + 2 * v * u * cx + u * u * x2,
+                               v * v * y1 + 2 * v * u * cy + u * u * y2))
+            d.line(points, fill="#222222", width=2)
         elif t == "barline":
-            width = 7 if item.get("style") == "end" else 2
-            d.line([(item["x"], item["y1"]), (item["x"], item["y2"])],
-                   fill="#222222", width=width)
-            if item.get("style") == "end":
-                d.line([(item["x"] - 9, item["y1"]), (item["x"] - 9, item["y2"])],
-                       fill="#222222", width=2)
+            style = item.get("style", "single")
+            x, y1, y2 = item["x"], item["y1"], item["y2"]
+
+            def bar(dx, width):
+                d.line([(x + dx, y1), (x + dx, y2)], fill="#222222",
+                       width=max(1, int(width)))
+
+            def dots(dx):
+                cy1, cy2 = (y1 + y2) / 2 - 16, (y1 + y2) / 2 + 16
+                for cy in (cy1, cy2):
+                    d.ellipse([x + dx - 5, cy - 5, x + dx + 5, cy + 5],
+                              fill="#222222")
+
+            if style == "end":
+                bar(-9, 2); bar(0, 7)
+            elif style == "double":
+                bar(-8, 2); bar(0, 2)
+            elif style == "repeat_start":
+                bar(0, 7); bar(9, 2); dots(18)
+            elif style == "repeat_end":
+                bar(-9, 2); bar(0, 7); dots(-18)
+            else:
+                bar(0, 2)
         elif t == "tuplet":
             size = 30
             font = fonts.get(size) or fonts.setdefault(size, _font(size))
-            d.text((item["x"] + item.get("width", 40) / 2, item["y"]),
-                   str(item.get("text", "3")), font=font, fill="#222222",
-                   anchor="ms")
-            d.line([(item["x"], item["y"] + 10),
-                    (item["x"] + item.get("width", 40), item["y"] + 10)],
-                   fill="#222222", width=2)
+            x, y = item["x"], item["y"]
+            w = item.get("width", 40)
+            d.text((x + w / 2, y), str(item.get("text", "3")), font=font,
+                   fill="#222222", anchor="ms")
+            base, top = y + 12, y + 4
+            d.line([(x, base), (x + w, base)], fill="#222222", width=2)
+            d.line([(x, base), (x, top)], fill="#222222", width=2)
+            d.line([(x + w, base), (x + w, top)], fill="#222222", width=2)
     buf = BytesIO()
     img.save(buf, format="PNG", dpi=(300, 300))
     return buf.getvalue()
@@ -195,3 +247,9 @@ def to_pdf(score: JianpuScore | dict, *, measures_per_line: int = 4) -> bytes:
     images[0].save(buf, format="PDF", save_all=True, append_images=images[1:],
                    resolution=300.0)
     return buf.getvalue()
+
+
+# canonical aliases (M4 calls render_svg/render_png/render_pdf)
+render_svg = to_svg
+render_png = to_png
+render_pdf = to_pdf

@@ -6,10 +6,16 @@ from .tables import KEY_NAMES, PC_TO_FIFTHS, FIFTHS_TO_PC, _PC, diatonic_cost
 
 
 def key_to_pc(name: str) -> int:
-    pc = {v: k for k, v in KEY_NAMES.items()}.get(name)
-    if pc is None:
+    """Key name (``C``, ``Bb``, ``F#``) -> pitch class 0..11.
+
+    The old v1 implementation returned the *fifths* value here; that happened
+    to work for D (fifths=2 == pc 2) but was wrong for G/F/A. The library UI and
+    ``apply_key_adaptation`` both need a real pitch class.
+    """
+    fifths = {v: k for k, v in KEY_NAMES.items()}.get(name)
+    if fifths is None:
         raise EngineError(ERR_FORMAT, f"unknown key name: {name}")
-    return pc
+    return FIFTHS_TO_PC[fifths]
 
 
 def transposed_key(fifths: int, semitones: int) -> int:

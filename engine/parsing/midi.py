@@ -1,9 +1,9 @@
 """Standard MIDI file (SMF) parser, type 0/1, PPQ timing (v2).
 
 Adds tempo/time-signature/key-signature/track-name parsing, correct bar length
-for 6/8, 3/8, 2/2, overlapping same-pitch notes, and explicit-key flags. The
-parser returns raw note times in quarter-note units; ``engine.score.normalize``
-assigns the final measure table.
+for 6/8, 3/8, 2/2, FIFO handling of overlapping same-pitch notes, and
+explicit-key flags. The parser returns raw note times in quarter-note units;
+``engine.score.normalize`` assigns the final measure table.
 """
 from __future__ import annotations
 
@@ -37,6 +37,11 @@ def _read16(data: bytes, i: int) -> int:
     return struct.unpack_from(">H", data, i)[0]
 
 
+def _need(data: bytes, i: int, n: int, what: str) -> None:
+    if i + n > len(data):
+        raise EngineError(ERR_FORMAT, f"truncated MIDI {what}")
+
+
 def _tempo_to_bpm(uspq: int) -> int:
     if uspq <= 0:
         return 120
@@ -53,10 +58,14 @@ def parse(data: bytes) -> Score:
     hdr_len = _read32(data, 4)
     if hdr_len < 6:
         raise EngineError(ERR_FORMAT, "bad MIDI header length")
+    if 8 + hdr_len > len(data):
+        raise EngineError(ERR_FORMAT, "truncated MIDI header")
     fmt, ntrks, division = struct.unpack_from(">HHH", data, 8)
     if division & 0x8000:
         raise EngineError(ERR_FORMAT, "SMPTE timing not supported")
-    ppq = max(1, division)
+    if division == 0:
+        raise EngineError(ERR_FORMAT, "bad MIDI division (0 PPQ)")
+    ppq = division
     off = 8 + hdr_len
 
     score = Score()
@@ -90,16 +99,17 @@ def parse(data: bytes) -> Score:
             delta, i = _vlq(body, i)
             t += delta
             if i >= len(body):
-                break
+                raise EngineError(ERR_FORMAT, "truncated MIDI event (missing status)")
             status = body[i]
 
             if status == 0xFF:
                 i += 1
                 if i >= len(body):
-                    break
+                    raise EngineError(ERR_FORMAT, "truncated MIDI meta event")
                 mtype = body[i]
                 i += 1
                 mlen, i = _vlq(body, i)
+                _need(body, i, mlen, "meta event body")
                 mdata = body[i:i + mlen]
                 i += mlen
                 if mtype == 0x2F:
@@ -119,13 +129,16 @@ def parse(data: bytes) -> Score:
                         key_mode = "minor" if len(mdata) > 1 and mdata[1] == 1 else "major"
                 elif mtype == 0x03 and not track_name:
                     track_name = mdata.decode("utf-8", "replace").strip()
-                elif mtype == 0x04 and not track_name:
-                    track_name = mdata.decode("utf-8", "replace").strip()
+                elif mtype == 0x04:
+                    # Program change is timbre, not a track name; v2 has no
+                    # Score field for it, so keep the normal ``track N`` fallback.
+                    pass
                 continue
 
             if status in (0xF0, 0xF7):
                 i += 1
                 slen, i = _vlq(body, i)
+                _need(body, i, slen, "sysex event")
                 i += slen
                 continue
             if status >= 0xF0:
@@ -137,14 +150,13 @@ def parse(data: bytes) -> Score:
                 running = status
                 i += 1
             if running is None:
-                break
+                raise EngineError(ERR_FORMAT, "missing MIDI running status")
             status = running
             etype = status & 0xF0
             chan = status & 0x0F
 
             if etype in (0x80, 0x90):
-                if i + 1 >= len(body):
-                    break
+                _need(body, i, 2, "note event")
                 note = body[i]
                 vel = body[i + 1]
                 i += 2
@@ -156,13 +168,18 @@ def parse(data: bytes) -> Score:
                 else:
                     starts = active.get(key)
                     if starts:
+                        # Same-pitch overlap: FIFO pairs the earliest note-on
+                        # with the earliest note-off (a repeated strike's
+                        # note-off normally ends the oldest sounding note).
                         st = starts.pop(0)
                         if not starts:
                             active.pop(key, None)
                         notes.append((note, st / ppq, max(1, t - st) / ppq))
             elif etype in (0xC0, 0xD0):
+                _need(body, i, 1, "channel event")
                 i += 1
             else:
+                _need(body, i, 2, "channel event")
                 i += 2
 
         # Close hanging notes at the end of the track.

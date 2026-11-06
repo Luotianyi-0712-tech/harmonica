@@ -24,6 +24,9 @@ class Options:
     transpose_semitones: int = 0
     apply_key_adaptation: str | None = None
     suggest_adaptation: bool = False
+    # UI-facing context (the engine maps via harp_key_midi / apply_key_adaptation)
+    harp_key: str | None = None
+    position: int = 1
 
 
 @dataclass

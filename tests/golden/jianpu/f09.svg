@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="2480" height="3508" viewBox="0 0 2480 3508"><style>
+  text { font-family: 'Noto Sans CJK SC', 'Noto Sans SC', 'DejaVu Sans', sans-serif; }
+  .digit { font-weight: 600; fill: #111; }
+  .rest { font-weight: 500; fill: #666; }
+  .acc { fill: #111; font-weight: 600; }
+  .octave, .aug { fill: #111; }
+  .beam, .dash { stroke: #111; stroke-linecap: round; fill: none; }
+  .barline { stroke: #222; fill: none; }
+  .tie { stroke: #222; stroke-width: 2.5; fill: none; }
+  .tuplet { fill: #222; font-weight: 600; }
+  .header { font-weight: 700; fill: #111; }
+  .meta { fill: #333; font-family: 'DejaVu Sans', 'Noto Sans CJK SC', sans-serif; }
+  .footer { fill: #888; }
+</style><rect width="100%" height="100%" fill="#fff"/><text x="1240.0" y="308" font-size="92" class="header" text-anchor="middle">歌词（P2 跳过）</text><text x="2244" y="356" font-size="34" class="meta" text-anchor="end">测试</text><text x="236" y="390" font-size="40" class="meta">1=C   4/4   ♩=90</text><text x="2244" y="246" font-size="28" class="meta" text-anchor="end">第 1 页 / 共 1 页</text><text x="236" y="573.8" font-size="64" class="digit">1</text><text x="366.5" y="573.8" font-size="64" class="digit">1</text><text x="497.0" y="573.8" font-size="64" class="digit">5</text><text x="627.5" y="573.8" font-size="64" class="digit">5</text><line x1="795.5" y1="518" x2="795.5" y2="642" stroke-width="2" class="barline"/><text x="801.5" y="573.8" font-size="64" class="digit">6</text><text x="932.0" y="573.8" font-size="64" class="digit">6</text><text x="1062.5" y="573.8" font-size="64" class="digit">5</text><line x1="1112.4" y1="566.1" x2="1144.4" y2="566.1" stroke-width="4" class="dash"/><line x1="1407.1" y1="518" x2="1407.1" y2="642" stroke-width="7" class="barline"/><line x1="1416.1" y1="518" x2="1416.1" y2="642" stroke-width="2" class="barline"/><text x="236" y="3336" font-size="24" class="footer">口琴谱 · C 调半音阶基准</text><text x="2244" y="3336" font-size="24" class="footer" text-anchor="end">口琴谱转换引擎 v2</text></svg>

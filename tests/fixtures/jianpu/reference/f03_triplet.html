@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>参考图 f03 — 三连音（独立 HTML/CSS）</title>
+<style>
+  :root { --ink:#111; --muted:#777; --line:#222; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#f3f0e8; color:var(--ink);
+         font-family:"Noto Sans CJK SC","Noto Sans SC",sans-serif; }
+  .page { width:210mm; min-height:297mm; margin:12mm auto; background:#fff;
+          padding:20mm 18mm; box-shadow:0 2px 12px rgba(0,0,0,.15); }
+  h1 { font-size:24pt; text-align:center; margin:0 0 5mm; font-weight:700; }
+  .meta { font-size:10pt; color:#333; display:flex; justify-content:space-between; }
+  .staff { margin-top:22mm; font-size:20pt; line-height:1; }
+  .row { display:flex; align-items:flex-end; gap:16px; white-space:nowrap;
+         margin-bottom:18mm; }
+  .m { display:flex; align-items:flex-end; gap:14px; white-space:nowrap; }
+  .bar { width:1.5px; height:34px; background:#333; margin:0 2px; }
+  .n { position:relative; display:inline-block; min-width:26px; height:40px;
+       text-align:center; padding-bottom:12px; }
+  .n .dash { display:inline-block; width:22px; height:0; margin-left:5px;
+             border-bottom:2px solid var(--line); vertical-align:6px; }
+  .n .ul { position:absolute; left:2px; right:2px; bottom:6px; height:0;
+           border-bottom:1.6px solid var(--line); }
+  .trip { position:relative; display:flex; gap:14px; padding-top:16px;
+          margin-top:2px; border-top:1.5px solid var(--line); }
+  .trip .lbl { position:absolute; top:-16px; left:50%; transform:translateX(-50%);
+               background:#fff; padding:0 7px; font-size:11pt; }
+  .caption { margin-top:26mm; font-size:9pt; color:var(--muted);
+             border-top:1px solid #ddd; padding-top:4mm; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>三连音</h1>
+  <div class="meta"><span>1=C&nbsp;&nbsp;4/4&nbsp;&nbsp;♩=90</span><span>独立参考图 · HTML/CSS</span></div>
+  <div class="staff">
+    <div class="row">
+      <div class="m">
+        <span class="trip"><span class="lbl">3</span>
+          <span class="n"><span>1</span><span class="ul"></span></span>
+          <span class="n"><span>2</span><span class="ul"></span></span>
+          <span class="n"><span>3</span><span class="ul"></span></span>
+        </span>
+        <span class="n"><span>4</span><span class="dash"></span><span class="dash"></span></span>
+      </div>
+      <span class="bar"></span>
+    </div>
+    <div class="row">
+      <div class="m">
+        <span class="trip"><span class="lbl">3</span>
+          <span class="n"><span>5</span></span>
+          <span class="n"><span>6</span></span>
+          <span class="n"><span>7</span></span>
+        </span>
+        <span class="n"><span>1</span><span class="dash"></span><span class="dash"></span></span>
+      </div>
+      <span class="bar"></span>
+    </div>
+  </div>
+  <div class="caption">参考图 f03：三连音一组一个 “3” 括号；第二行是四分音符三连音（每音 2/3 拍）。独立 HTML/CSS 手工排版，非本引擎输出。</div>
+</div>
+</body>
+</html>

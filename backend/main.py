@@ -1,6 +1,7 @@
 """FastAPI backend for the harmonica tab engine web app."""
 from __future__ import annotations
 
+import os
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -600,6 +601,18 @@ async def api_omr_midi(payload: OmrMidiRequest):
     return Response(export_midi(t.voices[vi].notes, fifths=t.fifths),
                     media_type="audio/midi",
                     headers={"Content-Disposition": "attachment; filename=score.mid"})
+
+
+@app.on_event("startup")
+def _warm_audio_engine():
+    """Pay numba/basic-pitch warmup once, not on the first user request."""
+    if os.environ.get("HARP_WARMUP", "1") == "0":
+        return
+    try:
+        from backend.audio_service import warmup
+        warmup()
+    except Exception:
+        pass
 
 
 _examples_static = ROOT / "examples"

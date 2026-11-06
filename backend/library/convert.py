@@ -38,15 +38,18 @@ _BEND_LEVELS = ("L1", "L2", "L3")
 OPTION_KEYS = ("backend", "bend_level", "overblow", "harp_key_midi", "chosen_voice",
                "include_accompaniment", "transpose_semitones",
                "apply_key_adaptation", "suggest_adaptation")
+# UI-facing aliases (the frontend sends harp_key/position on every request).
+_UI_OPTION_KEYS = ("harp_key", "position")
 
 
 def options_from_dict(raw: dict | None) -> Options:
     raw = raw or {}
-    unknown = set(raw) - set(OPTION_KEYS)
+    unknown = set(raw) - set(OPTION_KEYS) - set(_UI_OPTION_KEYS)
     if unknown:
         raise ApiError("ERR_VALIDATION", 400,
                        f"未知参数：{', '.join(sorted(unknown))}",
-                       detail="allowed=" + ",".join(OPTION_KEYS), stage="options")
+                       detail="allowed=" + ",".join(OPTION_KEYS + _UI_OPTION_KEYS),
+                       stage="options")
     backend = raw.get("backend", "chromatic")
     if backend not in _BACKENDS:
         raise ApiError("ERR_VALIDATION", 400, f"未知后端：{backend}", stage="options")
@@ -56,6 +59,27 @@ def options_from_dict(raw: dict | None) -> Options:
     kwargs = {k: raw[k] for k in OPTION_KEYS if k in raw}
     kwargs.setdefault("backend", "chromatic")
     kwargs.setdefault("bend_level", "L2")
+    # Map UI aliases without changing the engine Options shape.
+    harp_key = raw.get("harp_key")
+    position = raw.get("position")
+    if harp_key:
+        kwargs["harp_key"] = str(harp_key)
+        kwargs["position"] = int(position or 1)
+        from engine.transpose import key_to_pc
+        try:
+            root = 60 + key_to_pc(str(harp_key))
+        except Exception:
+            root = None
+        if root is not None and backend in ("diatonic", "tremolo"):
+            kwargs["harp_key_midi"] = root
+        if root is not None and backend == "diatonic" and int(position or 1) == 2:
+            from engine.tables import KEY_NAMES, PC_TO_FIFTHS
+            from engine.transpose import key_to_pc as _k2p
+            try:
+                kwargs["apply_key_adaptation"] = KEY_NAMES[
+                    PC_TO_FIFTHS[(_k2p(str(harp_key)) + 7) % 12]]
+            except Exception:
+                pass
     try:
         return Options(**kwargs)
     except TypeError as exc:  # pragma: no cover - defensive
@@ -136,7 +160,9 @@ def _source_of(piece: dict, meta) -> dict:
 def _v2_payload(data: bytes, piece: dict, opts: Options) -> dict:
     """Shared ``harp-tab/v2`` Result plus the library ``piece`` (contracts §7.2)."""
     score = _parse_input(data, "midi")
-    _normalize(score, fill_rests_enabled=True)
+    score.title = piece.get("title") or ""
+    score.composer = piece.get("composer") or ""
+    _normalize(score, fill_rests_enabled=True, quantize=0.25)
     _apply_detected_key(score)
     meta = PROVIDERS.get(piece.get("provider") or "")
     out = _build_v2(score, opts, source=_source_of(piece, meta))

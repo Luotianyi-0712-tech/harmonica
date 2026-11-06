@@ -1,0 +1,31 @@
+{
+ "composer": "测试",
+ "fifths": 0,
+ "mode": "major",
+ "tempo": 90,
+ "pickup_beats": 0,
+ "id": "f12",
+ "title": "200 小节压力测试",
+ "meter": "4/4",
+ "generator": {
+  "pattern": [
+   [
+    60,
+    1
+   ],
+   [
+    62,
+    1
+   ],
+   [
+    64,
+    1
+   ],
+   [
+    65,
+    1
+   ]
+  ],
+  "repeat": 200
+ }
+}

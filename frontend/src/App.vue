@@ -1,28 +1,37 @@
 <script setup>
-import { computed } from 'vue'
-import { NAV_ITEMS, useHashRoute, navigate } from './router.js'
-import ConvertPage from './pages/ConvertPage.vue'
-import HarpTabsPage from './pages/HarpTabsPage.vue'
+import { computed, ref } from 'vue'
+import TopBar from './components/TopBar.vue'
+import InterchangeDrawer from './components/InterchangeDrawer.vue'
+import MidiPage from './pages/MidiPage.vue'
+import ImagePage from './pages/ImagePage.vue'
 import AudioPage from './pages/AudioPage.vue'
-import OMRPage from './pages/OMRPage.vue'
+import { useHashRoute } from './router.js'
 
-const route = useHashRoute()
-const page = computed(() => route.value)
+const { route, drawer, navigate, openDrawer, closeDrawer } = useHashRoute()
+const pages = { midi: MidiPage, image: ImagePage, audio: AudioPage }
+const currentPage = computed(() => pages[route.value] || MidiPage)
+const appliedResult = ref(null)
 
-const pages = { convert: ConvertPage, 'harp-tabs': HarpTabsPage, audio: AudioPage, omr: OMRPage }
+function setDrawer(open) {
+  if (open) openDrawer()
+  else closeDrawer()
+}
+
+function consumeApplied() {
+  appliedResult.value = null
+}
 </script>
 
 <template>
-  <header class="topbar">
-    <span class="mark"></span>
-    <span class="brand">口琴谱转换引擎</span>
-    <button v-for="item in NAV_ITEMS" :key="item.key"
-            class="nav-btn" :class="{ active: page === item.key }"
-            @click="navigate(item.key)">{{ item.label }}</button>
-    <span class="spacer"></span>
-    <a href="../website/index.html" target="_blank">工程文档</a>
-  </header>
-  <main>
-    <component :is="pages[page]" />
+  <TopBar :route="route" :drawer-open="drawer" @navigate="navigate" @open-interchange="openDrawer" />
+  <main class="app-main">
+    <component
+      :is="currentPage"
+      :key="route"
+      :applied-result="appliedResult"
+      @consume-applied="consumeApplied"
+      @open-interchange="openDrawer"
+    />
   </main>
+  <InterchangeDrawer :open="drawer" @update:open="setDrawer" @apply="appliedResult = $event" />
 </template>

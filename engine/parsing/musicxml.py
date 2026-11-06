@@ -3,14 +3,15 @@
 Reads tempo, ties (including cross-measure), tuplets, pickup measures, grace
 notes (skipped without advancing), multiple parts/voices/staves, chords,
 backup/forward and composer/title. Repeat/ending marks are recorded as warnings
-in this phase; the measure table itself is rebuilt by ``engine.score.normalize``.
+and, where possible, as ``Measure.barline``/``Measure.ending`` markers; the
+measure table is materialized here so ``normalize`` keeps those marks.
 """
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
 from ..model import EngineError, Note, Score, Voice, ERR_FORMAT, ERR_NO_VOICES
-from ..score import beats_per_measure
+from ..score import beats_per_measure, build_measures, measure_for
 
 _STEP = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
@@ -47,6 +48,47 @@ def _tuplet(note) -> tuple[int, int] | None:
     if actual > 0 and normal > 0 and actual != normal:
         return (actual, normal)
     return None
+
+
+def _bpm(value) -> int | None:
+    try:
+        return max(20, min(400, int(round(float(value)))))
+    except (TypeError, ValueError):
+        return None
+
+
+def _barline_mark(el) -> tuple[str | None, int | None]:
+    """Map one ``<barline>`` element to ``(Measure.barline, Measure.ending)``.
+
+    Convert the handful of values v2 understands; anything else stays None and
+    is still reported through a warning by the caller.
+    """
+    bar: str | None = None
+    repeat = el.find("repeat")
+    if repeat is not None:
+        direction = (repeat.get("direction") or "").lower()
+        if direction == "forward":
+            bar = "repeat_start"
+        elif direction == "backward":
+            bar = "repeat_end"
+    if bar is None:
+        style = (el.findtext("bar-style") or "").strip().lower()
+        if style in ("light-heavy", "heavy", "heavy-heavy"):
+            bar = "end"
+        elif style == "light-light":
+            bar = "double"
+    ending: int | None = None
+    end_el = el.find("ending")
+    if end_el is not None:
+        typ = (end_el.get("type") or "").lower()
+        if typ == "start":
+            try:
+                ending = int(end_el.get("number") or 1)
+            except ValueError:
+                ending = 1
+        elif typ in ("stop", "discontinue"):
+            ending = 0
+    return bar, ending
 
 
 def parse(data: bytes) -> Score:
@@ -86,11 +128,14 @@ def parse(data: bytes) -> Score:
     order: list[tuple[str, str, str]] = []
     last_start: dict[tuple[str, str, str], float] = {}
     pickup_beats = 0.0
+    max_end = 0.0
+    # measure sequence index -> (barline, ending); first part wins.
+    barline_marks: dict[int, tuple[str, int]] = {}
 
-    for part in root.findall("part"):
+    for part_i, part in enumerate(root.findall("part")):
         pid = part.get("id") or ""
         pos = 0.0
-        for measure in part.findall("measure"):
+        for m_idx, measure in enumerate(part.findall("measure")):
             mnum = int(measure.get("number", "0") or 0)
             measure_start = pos
             for el in measure:
@@ -130,32 +175,44 @@ def parse(data: bytes) -> Score:
                 elif el.tag == "forward":
                     pos += float(el.findtext("duration") or "0") / divisions
                 elif el.tag == "direction":
+                    # ``<sound tempo>`` is authoritative when present.
                     snd = el.find("sound")
-                    if snd is not None and snd.get("tempo"):
+                    bpm = _bpm(snd.get("tempo")) if snd is not None else None
+                    if bpm is not None:
                         tempo_changes += 1
                         if tempo is None:
-                            tempo = max(20, min(400, int(round(float(snd.get("tempo"))))))
-                    met = el.find("metronome/per-minute")
-                    if met is not None and met.text:
-                        tempo_changes += 1
-                        if tempo is None:
-                            try:
-                                tempo = max(20, min(400, int(round(float(met.text)))))
-                            except ValueError:
-                                pass
+                            tempo = bpm
+                    else:
+                        # Standard MusicXML nests <metronome> under
+                        # <direction-type>; also accept the flat form.
+                        met = el.find("direction-type/metronome/per-minute")
+                        if met is None:
+                            met = el.find("metronome/per-minute")
+                        bpm = _bpm(met.text) if met is not None else None
+                        if bpm is not None:
+                            tempo_changes += 1
+                            if tempo is None:
+                                tempo = bpm
                     words = el.findtext("direction-type/words")
                     if words and ("repeat" in words.lower() or "d.c." in words.lower()):
                         score.warnings.append(f"m{mnum}: 方向标记 '{words.strip()}' 暂不展开")
                 elif el.tag == "sound":
-                    if el.get("tempo"):
+                    bpm = _bpm(el.get("tempo"))
+                    if bpm is not None:
                         tempo_changes += 1
                         if tempo is None:
-                            tempo = max(20, min(400, int(round(float(el.get("tempo"))))))
+                            tempo = bpm
                 elif el.tag == "barline":
+                    bar, ending_num = _barline_mark(el)
+                    if part_i == 0 and (bar is not None or ending_num is not None):
+                        old_bar, old_ending = barline_marks.get(m_idx, ("single", 0))
+                        barline_marks[m_idx] = (
+                            bar if bar is not None else old_bar,
+                            ending_num if ending_num is not None else old_ending,
+                        )
                     if el.find("repeat") is not None:
                         score.warnings.append(f"m{mnum}: 反复记号暂只记录，不展开")
-                    ending = el.find("ending")
-                    if ending is not None:
+                    if el.find("ending") is not None:
                         score.warnings.append(f"m{mnum}: 跳房子记号暂不展开")
                 elif el.tag == "note":
                     dur = float(el.findtext("duration") or "0") / divisions
@@ -192,28 +249,42 @@ def parse(data: bytes) -> Score:
                     octv = int(pitch.findtext("octave") or "4")
                     midi = _clamp(12 * (octv + 1) + _STEP[step] + alter, score.warnings)
                     if tie_stop and nlist:
-                        prev = nlist[-1]
-                        end = start + dur
-                        prev.duration = max(prev.duration, end - prev.start)
-                        prev.tie_to_next = False
-                        if not is_chord:
-                            pos += dur
-                        last_start[key_full] = start
-                        continue
+                        # A tie stop closes the matching still-open note of the
+                        # same pitch in this voice (chords keep one chain per
+                        # pitch). A stop with no open note is treated as a new
+                        # note so malformed/chord-ordered input cannot corrupt
+                        # an unrelated pitch.
+                        prev = None
+                        for candidate in reversed(nlist):
+                            if candidate.midi == midi and candidate.tie_to_next:
+                                prev = candidate
+                                break
+                        if prev is not None:
+                            end = start + dur
+                            prev.duration = max(prev.duration, end - prev.start)
+                            # A tie chain (stop+start on the middle note) keeps
+                            # the following note tied.
+                            prev.tie_to_next = tie_start
+                            if not is_chord:
+                                pos += dur
+                            last_start[key_full] = start
+                            continue
+                        score.warnings.append(
+                            f"m{mnum}: tie stop 无同音未结束音，按新音处理")
                     note = Note(midi=midi, start=start, duration=dur,
                                 voice_index=0, measure=mnum,
                                 tie_to_next=tie_start,
-                                tie_from_prev=tie_stop,
                                 tuplet=_tuplet(el))
                     nlist.append(note)
                     last_start[key_full] = start
                     if not is_chord:
                         pos += dur
             # pickup: first measure shorter than the meter (explicit or not)
-            if mnum == 1 and pickup_beats == 0.0:
+            if m_idx == 0 and pickup_beats == 0.0:
                 span = pos - measure_start
                 if span > 0 and span < beats_per_measure(meter) - 1e-6:
                     pickup_beats = span
+        max_end = max(max_end, pos)
 
     if not order:
         raise EngineError(ERR_NO_VOICES, "score contains no voices")
@@ -231,6 +302,27 @@ def parse(data: bytes) -> Score:
         score.voices.append(Voice(name=name, notes=notes))
     if not score.voices:
         raise EngineError(ERR_NO_VOICES, "score contains no notes")
+
+    # Materialize the measure table now so barline/ending marks from the source
+    # survive normalize() (which keeps an explicit measure table). The table is
+    # built with the same deterministic rules as engine.score.normalize.
+    end = max_end
+    for v in score.voices:
+        for n in v.notes:
+            end = max(end, n.start + n.duration)
+    if end > 0:
+        score.measures = build_measures(end, meter, pickup_beats)
+        for idx, (bar, ending_num) in barline_marks.items():
+            if 0 <= idx < len(score.measures):
+                if bar:
+                    score.measures[idx].barline = bar
+                if ending_num is not None:
+                    score.measures[idx].ending = ending_num
+        for v in score.voices:
+            for n in v.notes:
+                m = measure_for(score, n.start)
+                if m is not None:
+                    n.measure = m.number
 
     score.fifths = fifths
     score.mode = mode

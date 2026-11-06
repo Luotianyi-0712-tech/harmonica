@@ -199,10 +199,20 @@ def score_from_dict(data: dict) -> Score:
     return score
 
 
+def _target_key(opts: Options, conv: ConversionResult) -> str:
+    if opts.harp_key:
+        return str(opts.harp_key)
+    if conv.harp_key_midi:
+        return note_name(conv.harp_key_midi)[:-1]
+    return "C"
+
+
 def build_result(score: Score, options: Options | None = None, *,
                  source: dict | None = None) -> dict:
     opts = options or Options()
     work = copy_score(score)
+    if not work.title and source and source.get("name"):
+        work.title = str(source["name"]).rsplit(".", 1)[0][:80]
     conv = convert_score(work, opts)
     tonic = jianpu_tonic_pc(work.fifths, work.mode)
     numbers = number_tokens(conv.melody, tonic)
@@ -294,12 +304,13 @@ def build_result(score: Score, options: Options | None = None, *,
         ],
         "target": {
             "backend": opts.backend,
-            "harp_key": conv.harp_note,
+            "harp_key": _target_key(opts, conv),
             "harp_key_midi": conv.harp_key_midi,
-            "position": None,
+            "position": int(opts.position or 1),
             "bend_level": opts.bend_level,
             "overblow": opts.overblow,
             "transpose_semitones": opts.transpose_semitones,
+            "harp_note": conv.harp_note,
         },
         "events": events,
         "layers": {

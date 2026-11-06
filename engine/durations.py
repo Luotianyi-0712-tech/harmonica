@@ -219,10 +219,11 @@ def decompose(beats: float,
 
 
 def decompose_rest(beats: float) -> list[DurationSymbol]:
-    """Split a rest into ``0`` symbols (no 增时线: rests are filled with 0s).
+    """Split a rest into ``0`` symbols using only binary values.
 
-    A full 4/4 bar rest becomes four quarter rests — the P0 "fill with 0"
-    behaviour from the slice spec; the ``| > 0 < |`` whole-bar sign is P1.
+    Spec rule "休止只用 0 叠加/减时": rests never take 附点/增时线, so a 3.5
+    beat gap becomes ``0 0 0 0_`` and a full 4/4 bar becomes four quarter rests
+    (the ``| > 0 < |`` whole-bar sign is P1).
     """
     beats = float(beats)
     if beats <= EPS:
@@ -232,20 +233,13 @@ def decompose_rest(beats: float) -> list[DurationSymbol]:
     guard = 0
     while remaining > EPS and guard < 512:
         guard += 1
-        if _is_integer(remaining) and remaining >= 1.0 - EPS:
-            # Emit quarter rests (never dashes for rests).
+        if remaining >= 1.0 - EPS:
             out.append(DurationSymbol(1.0, underlines=0))
             remaining = round(remaining - 1.0, 9)
             continue
-        match = _standard_match(remaining)
-        if match is not None:
-            out.append(_symbol_from_standard(match))
-            remaining = 0.0
-            break
-        # largest standard < 1 that fits
         picked = None
         for sv in STANDARD_VALUES:
-            if sv.beats >= 1.0:
+            if sv.dots != 0 or sv.beats >= 1.0:
                 continue
             if sv.beats <= remaining + 1e-7:
                 picked = sv

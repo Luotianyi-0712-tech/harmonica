@@ -110,6 +110,10 @@ def _key_parts(name: str) -> tuple[int, str]:
     text = (name or "").strip().replace("♭", "b").replace("♯", "#")
     m = _RE_KEY_NAME.match(text)
     if not m:
+        # ``Db``/``F#`` (letter + suffix) as well as the Chinese ``bD``/``#F``
+        # prefix form that jianpu headers normally use.
+        m = re.match(r"^(?P<letter>[A-Ga-g])(?P<acc>[#b♯♭])(?P<m>m|minor|min)?$", text)
+    if not m:
         raise TextmarkError(f"不认识的调号：{name}", token=name)
     acc = m.group("acc")
     letter = m.group("letter").upper()
@@ -1247,6 +1251,7 @@ def compare_scores(source: Score, target: Score) -> dict:
 # --------------------------------------------------------------------------
 
 _FMT_MAP = {"auto": "auto", "number": "number", "jianpu": "number",
+            "jianpu-text": "number", "number-text": "number",
             "tab": "auto", "ten-hole": "ten-hole", "chromatic": "chromatic",
             "note-names": "note", "note": "note", "textmarks": "auto",
             "v2": "auto", "dual": "auto"}

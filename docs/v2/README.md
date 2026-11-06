@@ -1,6 +1,6 @@
 # 口琴谱转换网站 v2 — 计划、契约与切片（修订版）
 
-> 状态：**待主人批准；未发布任务板；未开始实现。**
+> 状态：**P0 已实施并部署（2026-11-06）；P1 增强未做。**
 > 依据：2026-11-06 的五路调研（曲库 / 图片 OMR / 简谱规范 / 音频 / 架构）+ 主人当天的三条修改意见。
 > 本文件是总入口。产品 spec 见 `spec.md`，共享契约见 `contracts.md`，完整测试见 `test-plan.md`，M1–M9 切片见 `slices/`。
 > `to-spec` 技能在本机是 `disable-model-invocation`，模型不能直接调用；本目录按它的模板与流程手工落地，且按主人要求**不发布到 issue tracker**。
@@ -40,18 +40,19 @@
 | 项 | 数字 | 处理 |
 |---|---|---|
 | PDMX `mid.tar.gz` | 214.4 MB（205 MiB） | 下载一次，流式解包 |
-| PDMX MIDI 文件数 | 254,035 个 | 过滤后 **222,856** 个可入库 |
-| PDMX MIDI 解包总量 | **1.27 GB**，平均 5.2 KB/个 | 直接进 SQLite BLOB，不落 25 万个文件 |
+| PDMX MIDI 文件数 | 254,035 个 | 过滤后 **222,804** 个实际入库（36 无 MIDI / 16 无标题） |
+| PDMX MIDI 解包总量 | **1.27 GB（入库 1,017 MB）**，平均 5.2 KB/个 | 直接进 SQLite BLOB，不落 25 万个文件 |
 | PDMX `PDMX.csv` | 225.4 MB | 只导入检索/许可字段，SQLite 约 400–700 MB |
 | FTS5 索引 | — | 约 300–500 MB |
 | `mxl.tar.gz` | 1.89 GB | **不下载**（MIDI 足够；MusicXML 只给随包精选） |
 | `pdf.tar.gz` / `data.tar.gz` | 9.6 GB / 2.24 GB | **不下载** |
 | 随包精选 2,000 首 | 约 80–120 MB | Mutopia + Open Hymnal，`data/bundled/`（gitignore） |
 | 结果/导出缓存 | LRU 5 GB | `/home/luo/harp-tab-data/cache/`，7 天 TTL |
-| **稳态合计** | **约 8–12 GB** | 远低于 100GB |
+| **实测库文件** | **1.3 GB**（222,804 首 + 元数据 + FTS5） | 全量入库 213.7 秒 |
+| **稳态合计** | **约 3–5 GB**（库 + 随包 + 缓存） | 远低于 100GB |
 | **硬上限** | `LIBRARY_MAX_BYTES=20GB` | 超限停止入库并降级 `lite` |
 
-**轻量模式**：`LIBRARY_MODE=lite` 只装 5,000 首精选（约 150MB）；默认 `standard` 装全部 222,856 首 MIDI（约 3–5GB）。因为 MIDI 文件极小，默认就选 `standard`，不牺牲效果。
+**轻量模式**：`LIBRARY_MODE=lite` 只装 5,000 首精选（约 150MB）；默认 `standard` 装全部 222,804 首 MIDI（库文件 1.3GB）。因为 MIDI 文件极小，默认就选 `standard`，不牺牲效果。
 
 SQLite 单文件库 `/home/luo/harp-tab-data/library.db` 同时放元数据、FTS5、MIDI BLOB：
 - 避免 25 万个 inode 与小文件备份难题；

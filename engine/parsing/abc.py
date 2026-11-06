@@ -111,6 +111,8 @@ def parse(data: bytes) -> Score:
     notes: list[Note] = []
     pos = 0.0
     measure = 1
+    content_in_bar = False
+    saw_barline = False
     chord_start = None
     chord_last_dur = None
     i = 0
@@ -118,8 +120,24 @@ def parse(data: bytes) -> Score:
     while i < len(chars):
         c = chars[i]
         if c == "|":
-            measure += 1
+            # ``||``, ``|]`` etc. are one barline, not one barline per ``|``.
+            # A leading repeat mark (``|:`` / ``[|``) does not end a bar.
+            if content_in_bar:
+                measure += 1
+            content_in_bar = False
+            saw_barline = True
             i += 1
+            while i < len(chars) and chars[i] in "|]":
+                i += 1
+            continue
+        if c == "[" and i + 1 < len(chars) and chars[i + 1] == "|":
+            if content_in_bar:
+                measure += 1
+            content_in_bar = False
+            saw_barline = True
+            i += 2
+            while i < len(chars) and chars[i] in "|]":
+                i += 1
             continue
         if c == ":":
             # repeat marks: |: and :|
@@ -164,6 +182,7 @@ def parse(data: bytes) -> Score:
                     i += 1
                 length /= float(num) if num else 2
             pos += unit * length
+            content_in_bar = True
             continue
         if c.isalpha():
             upper = c.isupper()
@@ -199,13 +218,20 @@ def parse(data: bytes) -> Score:
                 chord_last_dur = dur
             else:
                 pos += dur
+            content_in_bar = True
         else:
             i += 1
     if not notes:
         raise EngineError(ERR_NO_VOICES, "ABC contains no notes")
-    for idx, n in enumerate(notes):
-        if n.measure <= 0:
-            n.measure = int(n.start / beats_per_measure(score.meter)) + 1
+    bar = beats_per_measure(score.meter)
+    if not saw_barline:
+        # No explicit barlines: derive measure numbers from meter + start.
+        for n in notes:
+            n.measure = int((n.start + 1e-9) / bar) + 1
+    else:
+        for n in notes:
+            if n.measure <= 0:
+                n.measure = int((n.start + 1e-9) / bar) + 1
     score.voices = [Voice("abc", notes)]
     score.fifths = fifths
     score.mode = mode

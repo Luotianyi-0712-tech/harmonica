@@ -75,6 +75,8 @@ async def api_import(
             raise ApiError("ERR_FORMAT", 400, "文件为空")
         resolved = _fmt_for(file.filename or "", fmt, data)
         score = parse_input(data, resolved)
+        if not score.title and file.filename:
+            score.title = Path(file.filename).stem
         src = _source(resolved, file.filename or "")
     elif text and text.strip():
         resolved = fmt if fmt != "auto" else "auto"
@@ -84,7 +86,9 @@ async def api_import(
         raise ApiError("ERR_FORMAT", 400, "请提供乐谱文件或文本")
     if not score.voices:
         raise ApiError("ERR_NO_VOICES", 422, "解析后没有音符")
-    _normalize(score)
+    # MIDI performances are not on a notation grid; 1/16 quantisation makes
+    # the measure table and jianpu durations meaningful.
+    _normalize(score, quantize=0.25 if resolved == "midi" else None)
     return build_result(score, opts, source=src)
 
 
@@ -182,29 +186,53 @@ async def api_omr_job(
         raise ApiError("ERR_FORMAT", 400, "图片为空")
     opts = json.loads(options) if options else {}
     try:
-        from backend.omr_service import recognize as _recognize
+        from backend.omr_service import analyze as _analyze, OmrServiceError
     except Exception as exc:
         raise ApiError("ERR_OMR_DISABLED", 503,
                        "图片识别服务未安装", detail=str(exc), stage="omr")
 
     def run(job: Job):
-        job.update(stage="recognize", progress=0.1, message="正在识别乐谱…")
-        out = _recognize(data, filename=file.filename or "",
-                         notation=notation, page=page, engine=engine,
-                         source_instrument=source_instrument,
-                         capo=capo, octave_mode=octave_mode,
-                         options=opts)
-        job.update(stage="render", progress=0.9, message="生成口琴谱…")
-        if isinstance(out, Score):
-            score = _normalize(out)
-            return build_result(score, options_from_dict(opts),
-                                source=_source("omr", file.filename or ""))
-        if isinstance(out, dict):
-            score = out.get("score")
-            if isinstance(score, dict):
-                out["score"] = score_to_dict(score_from_dict(score))
-            return out
-        return {"partial": True, "message": "识别完成，但没有可展示结果"}
+        try:
+            out = _analyze(
+                data, file.filename or "", notation=notation, page=page,
+                engine=engine, source_instrument=source_instrument,
+                capo=capo, octave_mode=octave_mode, job=job)
+        except OmrServiceError as exc:
+            raise ApiError(exc.code, exc.status, exc.message,
+                           detail=exc.detail, retryable=exc.retryable,
+                           stage=exc.stage) from exc
+        job.update(stage="render", progress=0.92, message="生成口琴谱…")
+        score_dict = out.get("score") if isinstance(out, dict) else None
+        if not score_dict:
+            return {"partial": True, "message": "识别完成，但没有可展示结果",
+                    "omr": out}
+        score = _normalize(score_from_dict(score_dict))
+        # OMR always reports a recognised key/meter (even if the user later
+        # corrects them), so don't label them as "missing" in fidelity.
+        score.key_explicit = True
+        score.time_explicit = True
+        conv_opts = options_from_dict(opts)
+        if conv_opts.chosen_voice is None and out.get("chosen_voice") is not None:
+            conv_opts.chosen_voice = int(out["chosen_voice"])
+        result = build_result(score, conv_opts,
+                              source=_source("omr", file.filename or "",
+                                             url=out.get("source_url"),
+                                             license=out.get("license")))
+        result["omr"] = {
+            "notation": out.get("notation"),
+            "engine": out.get("engine"),
+            "page": out.get("page"),
+            "pages": out.get("pages"),
+            "partial": out.get("partial"),
+            "editable": True,
+            "musicxml": out.get("musicxml", ""),
+            "jianpu_text": out.get("jianpu_text", ""),
+            "low_confidence": out.get("low_confidence", []),
+            "warnings": out.get("warnings", []),
+            "measure_report": {k: result["fidelity"].get(k)
+                               for k in ("measures_checked", "measures_ok")},
+        }
+        return result
 
     job = JOBS.submit("omr", run)
     return JSONResponse(status_code=202, content=job.to_dict(include_result=False))

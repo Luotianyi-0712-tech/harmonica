@@ -44,11 +44,17 @@ def voice_score(voice) -> float:
     distinct = len(starts)
     overlap = max(0, len(pitched) - distinct)
     mono = distinct / len(pitched)
-    return (_name_boost(voice.name)
-            + 2.5 * mono
-            + 0.012 * _mean_pitch(pitched)
-            + 0.30 * math.log1p(len(pitched))
-            - 0.25 * overlap)
+    mean = _mean_pitch(pitched)
+    score = (_name_boost(voice.name)
+             + 2.5 * mono
+             + 0.035 * mean
+             + 0.15 * math.log1p(len(pitched))
+             - 0.03 * overlap)
+    # Piano/bass accompaniment often has more notes but sits far below the
+    # melody. Without a track-name hint, prefer the upper register.
+    if mean < 55 and "bass" not in (voice.name or "").lower():
+        score -= 2.5
+    return score
 
 
 def pick_melody_voice(score: Score, chosen_voice: int | None = None) -> int:

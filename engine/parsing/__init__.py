@@ -5,6 +5,20 @@ from ..model import EngineError, Score, ERR_FORMAT
 from . import musicxml, midi, abc
 
 _TEXT_FORMATS = {"tab", "note-names", "jianpu", "jianpu-text"}
+_FMT_ALIASES = {
+    "mid": "midi",
+    "midi": "midi",
+    "xml": "musicxml",
+    "musicxml": "musicxml",
+    "mxl": "musicxml",
+    "abc": "abc",
+    "text": "text-auto",
+    "text-auto": "text-auto",
+    "tab": "tab",
+    "note-names": "note-names",
+    "jianpu": "jianpu",
+    "jianpu-text": "jianpu-text",
+}
 
 
 def detect_format(data: bytes) -> str:
@@ -28,6 +42,8 @@ def detect_format(data: bytes) -> str:
 
 
 def parse_input(data: bytes, fmt: str) -> Score:
+    fmt = (fmt or "auto").strip().lower()
+    fmt = _FMT_ALIASES.get(fmt, fmt)
     if fmt == "auto":
         fmt = detect_format(data)
     if fmt == "musicxml":

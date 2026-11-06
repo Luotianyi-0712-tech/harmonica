@@ -1,37 +1,95 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import PageShell from '../components/PageShell.vue'
+import SourceAudioPanel from '../components/SourceAudioPanel.vue'
+import AsyncJobCard from '../components/AsyncJobCard.vue'
+import AudioMelodyEditor from '../components/AudioMelodyEditor.vue'
+import ParamBar from '../components/ParamBar.vue'
+import ResultWorkbench from '../components/ResultWorkbench.vue'
+import { useOptions } from '../composables/useOptions.js'
+import { useSession } from '../composables/useSession.js'
+import { useJob } from '../composables/useJob.js'
 
-const dragging = ref(false)
+const props = defineProps({ appliedResult: { type: Object, default: null } })
+const emit = defineEmits(['consume-applied', 'open-interchange', 'error'])
 
-function onDrop(e) {
-  e.preventDefault()
-  dragging.value = false
+const { options } = useOptions()
+const session = useSession({ options })
+const job = useJob()
+const lastForm = ref(null)
+const correctionOpen = ref(false)
+
+const voices = computed(() => session.result.value?.score?.voices || [])
+const busy = computed(() => job.active.value || session.loading.value)
+const polyphonic = computed(() => {
+  const r = session.result.value
+  return Boolean(r?.score?.source?.polyphonic_suspected || r?.score?.source?.polyphonic
+    || r?.fidelity?.lost?.some((x) => /复音|poly/i.test(x)))
+})
+
+watch(() => props.appliedResult, (value) => {
+  if (!value) return
+  session.adoptResult(value)
+  emit('consume-applied')
+})
+
+watch(() => job.status.value, (status) => {
+  if (status === 'succeeded' && job.result.value) {
+    session.adoptResult(job.result.value)
+    correctionOpen.value = true
+  }
+})
+
+function submit(form) {
+  lastForm.value = form
+  session.reset()
+  correctionOpen.value = false
+  job.start('audio', form)
+}
+
+function retry() {
+  if (lastForm.value) job.start('audio', lastForm.value)
+}
+
+async function applyCorrections(patch) {
+  await session.applyCorrections(patch)
+  correctionOpen.value = false
 }
 </script>
 
 <template>
-  <div class="card">
-    <h2>音频 → 口琴谱</h2>
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
-      <span class="badge" style="display:inline-block;font-size:11px;font-weight:600;
-            color:#065f46;background:var(--accent-pale);border:1px solid var(--accent-border);
-            padding:3px 10px;border-radius:999px">功能规划中</span>
-      <span style="font-size:13px;color:var(--text-soft)">音频转录模块开发完成后接入，界面已预留</span>
-    </div>
-    <div
-      @dragover.prevent="dragging = true"
-      @dragleave="dragging = false"
-      @drop="onDrop"
-      style="border:2px dashed var(--accent-border);border-radius:var(--radius);
-             padding:48px 20px;text-align:center;background:var(--surface-alt);
-             opacity:0.75">
-      <div style="font-size:15px;color:var(--text-soft)">将音频文件拖到此处，或点击选择文件</div>
-      <div style="font-size:12.5px;color:var(--text-faint);margin-top:8px">
-        支持 mp3 / wav / flac（复音转录为研究级难题，本栏目将在引擎输入层就绪后开放）
-      </div>
-      <div style="margin-top:16px">
-        <input type="file" accept=".mp3,.wav,.flac,.ogg,.m4a" disabled>
-      </div>
-    </div>
-  </div>
+  <PageShell kicker="Page 03 / AUDIO" title="音频 → 口琴谱"
+             subtitle="哼唱、口哨或单乐器录一段主旋律，转写、量化、调性检测后进入同一工作台。">
+    <template #actions>
+      <button class="ghost" type="button" @click="emit('open-interchange')">口琴谱互转</button>
+    </template>
+
+    <SourceAudioPanel :busy="busy" :options="options" @submit="submit" @clear="job.reset(); session.reset()" />
+    <AsyncJobCard v-if="job.kind.value" :job="job" @retry="retry" />
+    <p v-if="polyphonic" class="poly-hint">检测到复音输入：只保留主旋律，低置信音已标出；请人工校正后再导出。</p>
+
+    <ParamBar :options="options" :voices="voices" @change="session.setOptions" />
+
+
+    <ResultWorkbench
+      :session="session"
+      empty-title="上传或录一段主旋律"
+      empty-hint="L1 只处理 8–60 秒单声部；复音/整首伴奏请先自行分离主旋律。"
+      @open-interchange="emit('open-interchange')"
+      @error="emit('error', $event)"
+    >
+      <template #after-score>
+        <AudioMelodyEditor v-if="correctionOpen && session.result.value" :result="session.result.value"
+                      :busy="session.loading.value" @apply="applyCorrections"
+                      @cancel="correctionOpen = false" />
+        <button v-else-if="session.result.value" class="ghost correction-toggle"
+                type="button" @click="correctionOpen = true">打开旋律校正</button>
+      </template>
+    </ResultWorkbench>
+  </PageShell>
 </template>
+
+<style scoped>
+.correction-toggle { justify-self: start; }
+.poly-hint { font-size: 11.5px; color: #92400e; background: var(--warn-pale); border: 1px solid #fde68a; border-radius: 8px; padding: 7px 10px; }
+</style>
