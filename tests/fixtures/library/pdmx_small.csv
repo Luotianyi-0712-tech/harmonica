@@ -1,0 +1,7 @@
+path,metadata,mxl,pdf,mid,version,license,license_url,license_conflict,genres,tags,song_name,title,artist_name,composer_name,song_length.seconds,n_favorites,n_tracks
+./data/1/1/good1.json,./metadata/good1.json,N/A,N/A,./mid/1/1/good1.mid,4.0,publicdomain,https://creativecommons.org/publicdomain/mark/1.0/,False,classical,,Minuet in G,Minuet in G,Johann Sebastian Bach,Johann Sebastian Bach,61.2,5,2
+./data/1/1/bad.json,./metadata/bad.json,N/A,N/A,./mid/1/1/bad.mid,4.0,publicdomain,https://creativecommons.org/publicdomain/mark/1.0/,False,classical,,Broken,Broken,Someone,Someone,10.0,0,1
+./data/1/1/conflict.json,./metadata/conflict.json,N/A,N/A,./mid/1/1/conflict.mid,4.0,publicdomain,https://creativecommons.org/publicdomain/mark/1.0/,True,pop,,Conflict,Conflict,Someone,Someone,12.0,0,2
+./data/1/1/good2.json,./metadata/good2.json,N/A,N/A,./mid/1/1/good2.mid,4.0,publicdomain,https://creativecommons.org/publicdomain/mark/1.0/,False,,,月光,月光,贝多芬,贝多芬,30.5,1,1
+./data/1/1/missing.json,./metadata/missing.json,N/A,N/A,./mid/1/1/missing.mid,4.0,publicdomain,https://creativecommons.org/publicdomain/mark/1.0/,False,,,Missing,Missing,Nobody,Nobody,20.0,0,1
+./data/1/1/nomid.json,./metadata/nomid.json,N/A,N/A,N/A,4.0,publicdomain,https://creativecommons.org/publicdomain/mark/1.0/,False,,,No MIDI,No MIDI,Nobody,Nobody,20.0,0,1

@@ -77,9 +77,12 @@ class TestFromScore:
         assert js.meter == "4/4"
         # first note of Twinkle is C -> degree 1
         assert js.events[0].degree == "1"
-        # helpers.musicxml flattens the whole tune into measure 1 (16 beats),
-        # so the per-measure validator must flag the beat mismatch.
-        assert any("m1 beats=16" in w for w in js.warnings)
+        # v2 builds the real measure table; the old "m1 beats=16" warning is
+        # exactly the bug this layer fixes.
+        assert not any("m1 beats=16" in w for w in js.warnings)
+        assert js.measure_list
+        first = [e for e in js.events if e.measure == js.measure_list[0].number]
+        assert abs(sum(e.beats for e in first) - js.measure_list[0].beats) < 1e-6
 
 
 class TestRender:

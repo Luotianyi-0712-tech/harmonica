@@ -70,9 +70,11 @@ async def _validation_error_handler(request, exc: RequestValidationError):
 # --- v2 unified API -------------------------------------------------------
 from backend.errors import install_error_handlers  # noqa: E402
 from backend.routers.v2 import router as v2_router  # noqa: E402
+from backend.routers.library import router as library_router  # noqa: E402
 
 install_error_handlers(app)
 app.include_router(v2_router)
+app.include_router(library_router)
 
 
 def _opts(backend: str, bend_level: str, overblow: bool, harp_key_midi: int | None,
@@ -484,7 +486,7 @@ async def api_omr_engines():
 
 
 @app.post("/api/omr")
-async def api_omr(
+def api_omr(
         file: UploadFile = File(...),
         engine: str | None = Form(None),
         notation: str = Form("staff"),
@@ -500,7 +502,7 @@ async def api_omr(
     if notation not in ("staff", "jianpu"):
         raise HTTPException(status_code=400, detail={
             "code": "ERR_FORMAT", "message": f"未知记谱类型：{notation}", "detail": ""})
-    data = await file.read()
+    data = file.file.read()
     pinned = engine or ("jianpu" if notation == "jianpu" else None)
     report = omr_recognize(data, filename=file.filename or "", engine=pinned)
     if not report.ok:

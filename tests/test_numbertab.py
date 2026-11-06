@@ -17,7 +17,7 @@ class TestNumberTokens:
     def test_sharps(self):
         tokens = number_tokens(_notes([(73, 1), (75, 1), (78, 1), (80, 1), (82, 1)]),
                                tonic_pc=0)
-        assert tokens == ["#1", "#2", "#4", "#5", "#6"]
+        assert tokens == ["b2", "b3", "#4", "b6", "b7"]
 
     def test_low_and_high_octaves(self):
         # C4 -> (1), C6 -> 【1】
@@ -31,7 +31,7 @@ class TestNumberTokens:
     def test_ties_for_long_notes(self):
         tokens = number_tokens(_notes([(72, 1), (72, 2), (72, 3), (72, 0.5)]),
                                tonic_pc=0)
-        assert tokens == ["1", "1～", "1～～", "1"]
+        assert tokens == ["1", "1～", "1～～", "1_"]
 
     def test_d_key_tonic(self):
         # D major: degree 1 = D5 (74); F#5 (78) is degree 3

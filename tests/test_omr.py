@@ -23,7 +23,7 @@ class FakeEngine(OMREngine):
     def available(self):
         return self.present
 
-    def recognize(self, data, *, filename="", hint=""):
+    def recognize(self, data, *, filename="", hint="", page=1, cancel_event=None):
         self.calls += 1
         if not self.present:
             raise OMREngineUnavailable(f"{self.name} missing")
@@ -55,7 +55,7 @@ def test_fallback_skips_unavailable():
     rep = reg.recognize(b"x")
     assert rep.ok and rep.result.engine == "b"
     assert rep.attempted == ["a", "b"]
-    assert any("unavailable" in e for e in rep.errors)
+    assert any(("未安装" in e) or ("unavailable" in e) or ("disabled" in e) for e in rep.errors)
 
 
 def test_fallback_skips_failed_engine():

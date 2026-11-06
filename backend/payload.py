@@ -11,13 +11,14 @@ from dataclasses import asdict
 
 from engine.jianpu import degree_of, from_score as jianpu_from_score, to_svg as jianpu_to_svg
 from engine.keys import jianpu_tonic_pc
+from engine.melody import melody_rests
 from engine.model import Score
 from engine.numbertab import number_tokens
 from engine.pipeline import ConversionResult, Options, convert_score
 from engine.score import copy_score, beats_per_measure
 from engine.tabmeta import readable_tab, tab_parts
 from engine.tabtext import format_tab_block
-from engine.tables import CHROMATIC_POSITIONS, note_name
+from engine.tables import CHROMATIC_POSITIONS, KEY_NAMES, note_name
 from engine.transpose import key_label
 
 SCHEMA = "harp-tab/v2"
@@ -117,37 +118,34 @@ def _measure_stats(score: Score, melody) -> tuple[int, int]:
 
 
 def _build_jianpu(score: Score, conv: ConversionResult, tonic: int) -> dict:
-    """Try the v2 jianpu builder, fall back to v1 renderer."""
+    """Build the v2 jianpu IR + layout + SVG from the same melody as tabs."""
     try:
-        from engine.jianpu import from_melody  # type: ignore
-        js = from_melody(conv.melody, tonic, title=score.title,
-                         key_label=conv.key_label, meter=score.meter,
-                         tempo=score.tempo)
-    except Exception:
-        try:
-            js = jianpu_from_score(score, 0, tempo=score.tempo,
-                                   tonic_ref_midi=60 + tonic)
-        except Exception as exc:
-            return {"ir": None, "layout": None, "svg": None,
-                    "error": str(exc)}
-    try:
-        svg = jianpu_to_svg(js)
+        from engine.jianpu import from_melody, layout, to_svg
+        # Jianpu uses 1=relative major for minor keys; score.fifths is the
+        # key signature, so KEY_NAMES[fifths] is exactly the jianpu key.
+        js = from_melody(
+            conv.melody, tonic, title=score.title, composer=score.composer,
+            key_label=KEY_NAMES.get(score.fifths, "C"), mode=score.mode,
+            meter=score.meter, tempo=score.tempo, measures=score.measures,
+            pickup_beats=score.pickup_beats)
+        doc = layout(js)
+        svg = to_svg(doc)
     except Exception as exc:
-        svg = None
-        score.warnings.append(f"简谱 SVG 生成失败：{exc}")
+        return {"ir": None, "layout": None, "svg": None, "error": str(exc)}
     ir = {
-        "title": getattr(js, "title", score.title),
-        "tonic_pc": getattr(js, "tonic_pc", tonic),
-        "key_label": getattr(js, "key_label", conv.key_label),
-        "mode": getattr(js, "mode", score.mode),
-        "meter": getattr(js, "meter", score.meter),
-        "tempo": getattr(js, "tempo", score.tempo),
-        "events": [asdict(e) for e in getattr(js, "events", [])],
-        "warnings": list(getattr(js, "warnings", [])),
+        "title": js.title,
+        "composer": js.composer,
+        "tonic_pc": js.tonic_pc,
+        "key_label": js.key_label,
+        "mode": js.mode,
+        "meter": js.meter,
+        "tempo": js.tempo,
+        "pickup_beats": js.pickup_beats,
+        "ref_midi": js.ref_midi,
+        "events": [asdict(e) for e in js.events],
+        "warnings": list(js.warnings),
     }
-    return {"ir": ir, "layout": None, "svg": svg, "error": None}
-
-
+    return {"ir": ir, "layout": doc, "svg": svg, "error": None}
 
 def score_from_dict(data: dict) -> Score:
     """Rebuild a ``Score`` from the v2 JSON shape (used by /api/render)."""
@@ -200,6 +198,7 @@ def score_from_dict(data: dict) -> Score:
     ]
     return score
 
+
 def build_result(score: Score, options: Options | None = None, *,
                  source: dict | None = None) -> dict:
     opts = options or Options()
@@ -215,6 +214,21 @@ def build_result(score: Score, options: Options | None = None, *,
         number_measures=measures, tab_measures=measures,
         key_label=conv.key_label, harp_note=conv.harp_note,
         meta=work.meter, kind=opts.backend)
+    # Canonical v2 text: preserves rhythm/bars and can be pasted back into the
+    # interchange drawer. Kept separate from the v1 tab_text for one version.
+    text_v2 = ""
+    try:
+        from engine.model import Voice as _Voice
+        from engine.textmarks import format as _format_text
+        fmt_score = Score(title=work.title, composer=work.composer,
+                          fifths=work.fifths, mode=work.mode, meter=work.meter,
+                          tempo=work.tempo, measures=work.measures,
+                          pickup_beats=work.pickup_beats,
+                          voices=[_Voice("melody", conv.melody)],
+                          rests=melody_rests(work, conv.melody))
+        text_v2 = _format_text(fmt_score, target="canonical", tabs=conv.tabs)
+    except Exception as exc:
+        work.warnings.append(f"v2 文本生成失败：{exc}")
 
     events = []
     for i, n in enumerate(conv.melody):
@@ -254,6 +268,18 @@ def build_result(score: Score, options: Options | None = None, *,
         "measures_checked": checked,
         "measures_ok": ok,
     }
+    # Textmarks carries its own fidelity report; expose it instead of claiming
+    # exact rhythm for a 1-beat legacy tab.
+    src_fid = work.source.get("fidelity") if isinstance(work.source, dict) else None
+    if isinstance(src_fid, dict):
+        for k in ("pitch_exact", "rhythm_exact", "key_preserved"):
+            if k in src_fid:
+                fidelity[k] = bool(src_fid[k])
+        if src_fid.get("lost"):
+            fidelity["lost"] = list(src_fid["lost"]) + [x for x in lost if x not in src_fid["lost"]]
+        for k in ("octave_shifts", "substitutions", "bends"):
+            if k in src_fid:
+                fidelity[k] = src_fid[k]
 
     result = {
         "schema": SCHEMA,
@@ -279,6 +305,7 @@ def build_result(score: Score, options: Options | None = None, *,
         "layers": {
             "jianpu": _build_jianpu(work, conv, tonic),
             "tab_text": tab_text,
+            "text_v2": text_v2,
             "number_text": " ".join(numbers),
             "baseline_tab": [CHROMATIC_POSITIONS.get(n.midi) for n in conv.melody],
         },

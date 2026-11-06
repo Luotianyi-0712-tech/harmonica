@@ -9,7 +9,9 @@ from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import JSONResponse, Response
 
 from engine.export import export_midi
-from engine.jianpu import from_score as jianpu_from_score
+from engine.jianpu import from_melody as jianpu_from_melody
+from engine.jianpu import layout as jianpu_layout
+from engine.jianpu import to_pdf as jianpu_to_pdf
 from engine.jianpu import to_png as jianpu_to_png
 from engine.jianpu import to_svg as jianpu_to_svg
 from engine.keys import apply_detected_key, jianpu_tonic_pc
@@ -17,6 +19,7 @@ from engine.model import Score, Voice
 from engine.parsing import detect_format, parse_input, parse_text
 from engine.pipeline import Options, convert_score
 from engine.score import copy_score, normalize, parse_meter
+from engine.tables import KEY_NAMES
 
 from backend.errors import ApiError
 from backend.jobs import JOBS, Job
@@ -129,22 +132,23 @@ def api_export(payload: dict):
                          measures=score.measures,
                          voices=[Voice("melody", conv.melody)])
     if fmt in ("png", "pdf", "svg"):
-        js = jianpu_from_score(render_score, 0, tempo=score.tempo,
-                               tonic_ref_midi=60 + tonic)
+        js = jianpu_from_melody(
+            conv.melody, tonic, title=score.title, composer=score.composer,
+            key_label=KEY_NAMES.get(score.fifths, "C"), mode=score.mode,
+            meter=score.meter,
+            tempo=score.tempo, measures=score.measures,
+            pickup_beats=score.pickup_beats)
+        doc = jianpu_layout(js)
         if fmt == "svg":
-            return Response(jianpu_to_svg(js), media_type="image/svg+xml",
+            return Response(jianpu_to_svg(doc), media_type="image/svg+xml",
                             headers={"Content-Disposition":
                                      'attachment; filename="harp-tab.svg"'})
-        png = jianpu_to_png(js)
         if fmt == "png":
+            png = jianpu_to_png(doc)
             return Response(png, media_type="image/png",
                             headers={"Content-Disposition":
                                      'attachment; filename="harp-tab.png"'})
-        from PIL import Image
-        buf = io.BytesIO()
-        img = Image.open(io.BytesIO(png)).convert("RGB")
-        img.save(buf, format="PDF", resolution=300.0)
-        return Response(buf.getvalue(), media_type="application/pdf",
+        return Response(jianpu_to_pdf(js), media_type="application/pdf",
                         headers={"Content-Disposition":
                                  'attachment; filename="harp-tab.pdf"'})
     if fmt == "midi":
@@ -225,9 +229,12 @@ async def api_audio_job(
 
     def run(job: Job):
         job.update(stage="transcribe", progress=0.15, message="正在提取主旋律…")
-        out = _transcribe(data, filename=file.filename or "", mode=mode,
-                          bpm=float(bpm) if bpm else None, grid=grid,
-                          options=opts)
+        out = _transcribe(
+            data, filename=file.filename or "", mode=mode,
+            bpm=float(bpm) if bpm else None, grid=grid, options=opts,
+            on_stage=lambda stage, progress, message: job.update(
+                stage=stage, progress=progress, message=message),
+            cancel_event=job.cancel_event)
         job.update(stage="render", progress=0.9, message="生成口琴谱…")
         if isinstance(out, Score):
             score = _normalize(out)

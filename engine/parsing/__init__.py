@@ -44,20 +44,26 @@ def parse_input(data: bytes, fmt: str) -> Score:
 
 
 def parse_text(text: str, fmt: str = "auto") -> Score:
-    """Text inputs (tab / note names / jianpu) dispatch.
+    """Text inputs (tab / note names / jianpu) via the v2 textmarks grammar.
 
-    M2 (textmarks) may replace the internals; this seam keeps ``parse_input``
-    usable for all three text families.
+    Falls back to the v1 parsers for old inputs that the v2 grammar does not
+    recognise; the v2 parser is the primary because it preserves rhythm,
+    measures and the source header.
     """
+    try:
+        from ..textmarks import parse as textmarks_parse
+        return textmarks_parse(text, fmt)
+    except Exception as exc:  # noqa: BLE001 - fallback is intentional
+        _ = exc
     if fmt in ("jianpu", "jianpu-text") or _looks_like_jianpu(text):
         from ..jianputext import parse_number_text
         return parse_number_text(text)
     from ..tabparse import parse_tab
-    from ..model import Note, Voice
     notes = parse_tab(text, "auto" if fmt in ("auto", "text-auto", "tab") else
                       ("note-names" if fmt == "note-names" else "auto"))
     if not notes:
         raise EngineError(ERR_FORMAT, "文本中没有解析到音符")
+    from ..model import Voice
     return Score(voices=[Voice("text", notes)])
 
 
