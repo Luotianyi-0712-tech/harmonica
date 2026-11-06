@@ -38,7 +38,13 @@ watch(activeIndex, (idx) => {
 })
 
 function textAnchor(item) {
-  if (item.align === 'end' || ['meta', 'footer'].includes(item.class)) return 'end'
+  // Layout items carry the authoritative alignment (title=middle,
+  // composer/page=end, meta/footer=start|end). Only fall back to class when
+  // an older layout omits it.
+  if (item.align === 'start' || item.align === 'middle' || item.align === 'end') {
+    return item.align
+  }
+  if (['meta', 'footer'].includes(item.class)) return 'end'
   if (['digit', 'acc'].includes(item.class)) return 'middle'
   return 'start'
 }
