@@ -2,17 +2,22 @@
 
 Octave convention per ABC 2.1 section 4.1: middle C = lowercase c (C4);
 uppercase C = C3; apostrophes raise, commas lower.
+
+v2 adds bar-line measure numbers, tempo (Q:) and explicit-key/time flags. It is
+intentionally small: MUSICXML/MIDI are the production inputs, ABC is a helper.
 """
 from __future__ import annotations
 
 from ..model import EngineError, Note, Score, Voice, ERR_NO_VOICES
+from ..score import beats_per_measure
 from ..tables import PC_TO_FIFTHS
 
 _STEP = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _KEY_PC = {"C": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3, "E": 4,
            "F": 5, "F#": 6, "Gb": 6, "G": 7, "G#": 8, "Ab": 8, "A": 9,
            "A#": 10, "Bb": 10, "B": 11}
-_SKIP = set(" \t|():;{}\\")
+_SKIP = set(" \t():;{}\\")
+# ``|`` is handled explicitly for measure numbers, not skipped.
 
 
 def _default_unit(meter: str) -> float:
@@ -51,13 +56,27 @@ def _parse_key(field: str) -> tuple[int, str]:
     return PC_TO_FIFTHS[pc], mode
 
 
+def _parse_tempo(field: str) -> int | None:
+    # Q:1/4=120 or Q:"Allegro" 1/4=120
+    for tok in field.replace('"', " ").split():
+        if "=" in tok:
+            try:
+                bpm = float(tok.split("=", 1)[1])
+                return max(20, min(400, int(round(bpm))))
+            except ValueError:
+                continue
+    return None
+
+
 def parse(data: bytes) -> Score:
     text = data.decode("utf-8", errors="replace")
     score = Score()
+    score.source = {"kind": "abc"}
     meter = "4/4"
     unit = None
     fifths = 0
     mode = "major"
+    tempo: int | None = None
     in_body = False
     body = []
     for line in text.splitlines():
@@ -75,6 +94,8 @@ def parse(data: bytes) -> Score:
                 meter = v.strip()
             elif f == "L":
                 unit = _parse_unit(v)
+            elif f == "Q":
+                tempo = _parse_tempo(v)
         elif in_body:
             body.append(s)
     if unit is None:
@@ -83,15 +104,27 @@ def parse(data: bytes) -> Score:
         score.meter = "2/2" if meter.startswith("C|") else "4/4"
     else:
         score.meter = meter
+    score.tempo = tempo or 90
+    score.key_explicit = True
+    score.time_explicit = True
 
     notes: list[Note] = []
     pos = 0.0
+    measure = 1
     chord_start = None
     chord_last_dur = None
     i = 0
     chars = "".join(body)
     while i < len(chars):
         c = chars[i]
+        if c == "|":
+            measure += 1
+            i += 1
+            continue
+        if c == ":":
+            # repeat marks: |: and :|
+            i += 1
+            continue
         if c in _SKIP:
             i += 1
             continue
@@ -160,7 +193,8 @@ def parse(data: bytes) -> Score:
             dur = unit * length
             midi = 12 * (octv + 1) + pc
             start = chord_start if chord_start is not None else pos
-            notes.append(Note(midi=midi, start=start, duration=dur))
+            notes.append(Note(midi=midi, start=start, duration=dur,
+                              measure=measure))
             if chord_start is not None:
                 chord_last_dur = dur
             else:
@@ -169,6 +203,9 @@ def parse(data: bytes) -> Score:
             i += 1
     if not notes:
         raise EngineError(ERR_NO_VOICES, "ABC contains no notes")
+    for idx, n in enumerate(notes):
+        if n.measure <= 0:
+            n.measure = int(n.start / beats_per_measure(score.meter)) + 1
     score.voices = [Voice("abc", notes)]
     score.fifths = fifths
     score.mode = mode

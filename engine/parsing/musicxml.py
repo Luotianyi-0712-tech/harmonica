@@ -1,9 +1,16 @@
-"""MusicXML (score-partwise) parser."""
+"""MusicXML (score-partwise) parser, v2.
+
+Reads tempo, ties (including cross-measure), tuplets, pickup measures, grace
+notes (skipped without advancing), multiple parts/voices/staves, chords,
+backup/forward and composer/title. Repeat/ending marks are recorded as warnings
+in this phase; the measure table itself is rebuilt by ``engine.score.normalize``.
+"""
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
 
 from ..model import EngineError, Note, Score, Voice, ERR_FORMAT, ERR_NO_VOICES
+from ..score import beats_per_measure
 
 _STEP = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
@@ -15,6 +22,33 @@ def _clamp(midi: int, warnings: list[str]) -> int:
     return midi
 
 
+def _tie_types(note) -> tuple[bool, bool]:
+    start = stop = False
+    for t in note.findall("tie"):
+        typ = (t.get("type") or "").lower()
+        start = start or typ == "start"
+        stop = stop or typ == "stop"
+    for t in note.findall("notations/tied"):
+        typ = (t.get("type") or "").lower()
+        start = start or typ == "start"
+        stop = stop or typ == "stop"
+    return start, stop
+
+
+def _tuplet(note) -> tuple[int, int] | None:
+    tm = note.find("time-modification")
+    if tm is None:
+        return None
+    try:
+        actual = int(tm.findtext("actual-notes") or 0)
+        normal = int(tm.findtext("normal-notes") or 0)
+    except ValueError:
+        return None
+    if actual > 0 and normal > 0 and actual != normal:
+        return (actual, normal)
+    return None
+
+
 def parse(data: bytes) -> Score:
     try:
         root = ET.fromstring(data)
@@ -24,6 +58,14 @@ def parse(data: bytes) -> Score:
         raise EngineError(ERR_FORMAT, "expected a score-partwise document")
 
     score = Score()
+    score.source = {"kind": "musicxml"}
+    title = root.findtext("./work/work-title") or root.findtext("movement-title")
+    if title:
+        score.title = title.strip()
+    composer = root.find("./identification/creator[@type='composer']")
+    if composer is not None and composer.text:
+        score.composer = composer.text.strip()
+
     part_names: dict[str, str] = {}
     for pl in root.findall("./part-list/score-part"):
         pid = pl.get("id") or ""
@@ -33,14 +75,24 @@ def parse(data: bytes) -> Score:
     fifths = 0
     mode = "major"
     meter = "4/4"
-    voices: dict[tuple[str, str], list[Note]] = {}
-    order: list[tuple[str, str]] = []
+    key_explicit = False
+    time_explicit = False
+    key_changes = 0
+    meter_changes = 0
+    tempo: int | None = None
+    tempo_changes = 0
+
+    voices: dict[tuple[str, str, str], list[Note]] = {}
+    order: list[tuple[str, str, str]] = []
+    last_start: dict[tuple[str, str, str], float] = {}
+    pickup_beats = 0.0
 
     for part in root.findall("part"):
         pid = part.get("id") or ""
         pos = 0.0
         for measure in part.findall("measure"):
             mnum = int(measure.get("number", "0") or 0)
+            measure_start = pos
             for el in measure:
                 if el.tag == "attributes":
                     d = el.findtext("divisions")
@@ -50,66 +102,147 @@ def parse(data: bytes) -> Score:
                     if key is not None:
                         f = key.findtext("fifths")
                         if f is not None:
-                            fifths = int(f)
+                            if not key_explicit:
+                                fifths = int(f)
+                                key_explicit = True
+                            elif int(f) != fifths:
+                                key_changes += 1
                         mo = key.findtext("mode")
                         if mo:
-                            mode = "minor" if mo.lower().startswith("min") else "major"
+                            new_mode = "minor" if mo.lower().startswith("min") else "major"
+                            if new_mode != mode:
+                                mode = new_mode
                     tm = el.find("time")
                     if tm is not None:
                         beats = tm.findtext("beats")
                         beat_type = tm.findtext("beat-type")
                         if beats and beat_type:
-                            meter = f"{beats}/{beat_type}"
+                            new_meter = f"{beats}/{beat_type}"
+                            if not time_explicit:
+                                meter = new_meter
+                                time_explicit = True
+                            elif new_meter != meter:
+                                meter_changes += 1
                 elif el.tag == "backup":
                     pos -= float(el.findtext("duration") or "0") / divisions
+                    if pos < 0:
+                        pos = 0.0
                 elif el.tag == "forward":
                     pos += float(el.findtext("duration") or "0") / divisions
+                elif el.tag == "direction":
+                    snd = el.find("sound")
+                    if snd is not None and snd.get("tempo"):
+                        tempo_changes += 1
+                        if tempo is None:
+                            tempo = max(20, min(400, int(round(float(snd.get("tempo"))))))
+                    met = el.find("metronome/per-minute")
+                    if met is not None and met.text:
+                        tempo_changes += 1
+                        if tempo is None:
+                            try:
+                                tempo = max(20, min(400, int(round(float(met.text)))))
+                            except ValueError:
+                                pass
+                    words = el.findtext("direction-type/words")
+                    if words and ("repeat" in words.lower() or "d.c." in words.lower()):
+                        score.warnings.append(f"m{mnum}: 方向标记 '{words.strip()}' 暂不展开")
+                elif el.tag == "sound":
+                    if el.get("tempo"):
+                        tempo_changes += 1
+                        if tempo is None:
+                            tempo = max(20, min(400, int(round(float(el.get("tempo"))))))
+                elif el.tag == "barline":
+                    if el.find("repeat") is not None:
+                        score.warnings.append(f"m{mnum}: 反复记号暂只记录，不展开")
+                    ending = el.find("ending")
+                    if ending is not None:
+                        score.warnings.append(f"m{mnum}: 跳房子记号暂不展开")
                 elif el.tag == "note":
                     dur = float(el.findtext("duration") or "0") / divisions
-                    vkey = el.findtext("voice") or "1"
-                    key_full = (pid, vkey)
+                    voice = el.findtext("voice") or "1"
+                    staff = el.findtext("staff") or "1"
+                    key_full = (pid, staff, voice)
                     if key_full not in voices:
                         voices[key_full] = []
                         order.append(key_full)
                     nlist = voices[key_full]
                     is_chord = el.find("chord") is not None
                     is_grace = el.find("grace") is not None
-                    tie_stop = any(t.get("type") == "stop" for t in el.findall("tie"))
-                    if is_chord and nlist:
-                        start = nlist[-1].start
+                    is_cue = el.find("cue") is not None
+                    tie_start, tie_stop = _tie_types(el)
+                    last = last_start.get(key_full)
+                    if is_chord and last is not None:
+                        start = last
                     else:
                         start = pos
+                    if is_grace:
+                        # Ornaments/grace notes do not advance the beat position.
+                        continue
                     if el.find("rest") is not None:
-                        pos += dur
+                        if not is_chord:
+                            pos += dur
                         continue
                     pitch = el.find("pitch")
-                    if pitch is None or is_grace:
-                        pos += dur
+                    if pitch is None or is_cue:
+                        if not is_chord:
+                            pos += dur
                         continue
                     step = pitch.findtext("step") or "C"
                     alter = int(pitch.findtext("alter") or "0")
                     octv = int(pitch.findtext("octave") or "4")
                     midi = _clamp(12 * (octv + 1) + _STEP[step] + alter, score.warnings)
                     if tie_stop and nlist:
-                        nlist[-1].duration += dur
-                    else:
-                        nlist.append(Note(midi=midi, start=start, duration=dur,
-                                          voice_index=0, measure=mnum))
+                        prev = nlist[-1]
+                        end = start + dur
+                        prev.duration = max(prev.duration, end - prev.start)
+                        prev.tie_to_next = False
+                        if not is_chord:
+                            pos += dur
+                        last_start[key_full] = start
+                        continue
+                    note = Note(midi=midi, start=start, duration=dur,
+                                voice_index=0, measure=mnum,
+                                tie_to_next=tie_start,
+                                tie_from_prev=tie_stop,
+                                tuplet=_tuplet(el))
+                    nlist.append(note)
+                    last_start[key_full] = start
                     if not is_chord:
                         pos += dur
+            # pickup: first measure shorter than the meter (explicit or not)
+            if mnum == 1 and pickup_beats == 0.0:
+                span = pos - measure_start
+                if span > 0 and span < beats_per_measure(meter) - 1e-6:
+                    pickup_beats = span
 
     if not order:
         raise EngineError(ERR_NO_VOICES, "score contains no voices")
-    for vi, (pid, vkey) in enumerate(order):
-        notes = voices[(pid, vkey)]
+    for vi, key_full in enumerate(order):
+        notes = voices[key_full]
         if not notes:
             continue
+        pid, staff, voice = key_full
+        name = part_names.get(pid, pid) + f".{voice}"
+        if staff != "1":
+            name += f".s{staff}"
         for n in notes:
             n.voice_index = vi
-        score.voices.append(Voice(name=f"{part_names.get(pid, pid)}.{vkey}", notes=notes))
+        notes.sort(key=lambda n: (n.start, n.midi))
+        score.voices.append(Voice(name=name, notes=notes))
     if not score.voices:
         raise EngineError(ERR_NO_VOICES, "score contains no notes")
+
     score.fifths = fifths
     score.mode = mode
     score.meter = meter
+    score.tempo = tempo or 90
+    score.pickup_beats = pickup_beats
+    score.key_explicit = key_explicit
+    score.time_explicit = time_explicit
+    if key_changes:
+        score.warnings.append(f"乐曲含 {key_changes} 次调号变化，v2 暂用首个调号")
+    if meter_changes:
+        score.warnings.append(f"乐曲含 {meter_changes} 次拍号变化，v2 暂用首个拍号")
+    if tempo_changes > 1:
+        score.warnings.append(f"乐曲含 {tempo_changes} 个速度标记，v2 暂用首个速度")
     return score

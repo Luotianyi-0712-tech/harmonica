@@ -1,14 +1,23 @@
-"""Standard MIDI file (SMF) parser, type 0/1, PPQ timing."""
+"""Standard MIDI file (SMF) parser, type 0/1, PPQ timing (v2).
+
+Adds tempo/time-signature/key-signature/track-name parsing, correct bar length
+for 6/8, 3/8, 2/2, overlapping same-pitch notes, and explicit-key flags. The
+parser returns raw note times in quarter-note units; ``engine.score.normalize``
+assigns the final measure table.
+"""
 from __future__ import annotations
 
 import struct
 
 from ..model import EngineError, Note, Score, Voice, ERR_FORMAT, ERR_NO_VOICES
+from ..score import beats_per_measure
 
 
 def _vlq(data: bytes, i: int) -> tuple[int, int]:
     v = 0
     while True:
+        if i >= len(data):
+            raise EngineError(ERR_FORMAT, "truncated MIDI variable-length quantity")
         b = data[i]
         i += 1
         v = (v << 7) | (b & 0x7F)
@@ -17,41 +26,77 @@ def _vlq(data: bytes, i: int) -> tuple[int, int]:
 
 
 def _read32(data: bytes, i: int) -> int:
+    if i + 4 > len(data):
+        raise EngineError(ERR_FORMAT, "truncated MIDI chunk length")
     return struct.unpack_from(">I", data, i)[0]
 
 
+def _read16(data: bytes, i: int) -> int:
+    if i + 2 > len(data):
+        raise EngineError(ERR_FORMAT, "truncated MIDI header")
+    return struct.unpack_from(">H", data, i)[0]
+
+
+def _tempo_to_bpm(uspq: int) -> int:
+    if uspq <= 0:
+        return 120
+    return max(20, min(400, int(round(60_000_000 / uspq))))
+
+
+def _log_meta(score: Score, kind: str) -> None:
+    score.warnings.append(f"MIDI 含多个 {kind}，v2 暂用首个；后续变化未展开")
+
+
 def parse(data: bytes) -> Score:
-    if data[:4] != b"MThd":
+    if len(data) < 14 or data[:4] != b"MThd":
         raise EngineError(ERR_FORMAT, "not a MIDI file (missing MThd)")
     hdr_len = _read32(data, 4)
+    if hdr_len < 6:
+        raise EngineError(ERR_FORMAT, "bad MIDI header length")
     fmt, ntrks, division = struct.unpack_from(">HHH", data, 8)
     if division & 0x8000:
         raise EngineError(ERR_FORMAT, "SMPTE timing not supported")
     ppq = max(1, division)
     off = 8 + hdr_len
+
     score = Score()
-    key_fifths = None
-    meter = None
+    score.source = {"kind": "midi"}
+    tempo: int | None = None
+    tempo_count = 0
+    meter: str | None = None
+    meter_count = 0
+    key_fifths: int | None = None
+    key_mode = "major"
+    key_count = 0
 
     for trk in range(ntrks):
+        if off + 8 > len(data):
+            raise EngineError(ERR_FORMAT, "truncated MIDI track header")
         if data[off:off + 4] != b"MTrk":
-            raise EngineError(ERR_FORMAT, "bad track chunk")
+            raise EngineError(ERR_FORMAT, f"bad MIDI track chunk at {off}")
         tlen = _read32(data, off + 4)
         body = data[off + 8: off + 8 + tlen]
+        if len(body) < tlen:
+            raise EngineError(ERR_FORMAT, "truncated MIDI track body")
         off += 8 + tlen
+
         t = 0
-        running = None
-        onsets: dict[tuple[int, int], int] = {}
+        running: int | None = None
+        active: dict[tuple[int, int], list[int]] = {}
         notes: list[tuple[int, float, float]] = []
+        track_name = ""
         i = 0
         while i < len(body):
             delta, i = _vlq(body, i)
             t += delta
             if i >= len(body):
                 break
-            s = body[i]
-            if s == 0xFF:
+            status = body[i]
+
+            if status == 0xFF:
                 i += 1
+                if i >= len(body):
+                    break
                 mtype = body[i]
                 i += 1
                 mlen, i = _vlq(body, i)
@@ -59,53 +104,99 @@ def parse(data: bytes) -> Score:
                 i += mlen
                 if mtype == 0x2F:
                     break
-                if mtype == 0x59 and key_fifths is None and mdata:
-                    key_fifths = struct.unpack("b", mdata[:1])[0]
-                if mtype == 0x58 and meter is None and len(mdata) >= 2:
-                    meter = f"{mdata[0]}/{2 ** mdata[1]}"
-            elif s in (0xF0, 0xF7):
+                if mtype == 0x51 and len(mdata) >= 3:
+                    tempo_count += 1
+                    if tempo is None:
+                        tempo = _tempo_to_bpm((mdata[0] << 16) | (mdata[1] << 8) | mdata[2])
+                elif mtype == 0x58 and len(mdata) >= 2 and mdata[0] > 0:
+                    meter_count += 1
+                    if meter is None:
+                        meter = f"{mdata[0]}/{2 ** mdata[1]}"
+                elif mtype == 0x59 and len(mdata) >= 1:
+                    key_count += 1
+                    if key_fifths is None:
+                        key_fifths = struct.unpack("b", mdata[:1])[0]
+                        key_mode = "minor" if len(mdata) > 1 and mdata[1] == 1 else "major"
+                elif mtype == 0x03 and not track_name:
+                    track_name = mdata.decode("utf-8", "replace").strip()
+                elif mtype == 0x04 and not track_name:
+                    track_name = mdata.decode("utf-8", "replace").strip()
+                continue
+
+            if status in (0xF0, 0xF7):
                 i += 1
                 slen, i = _vlq(body, i)
                 i += slen
-            else:
-                if s & 0x80:
-                    running = s
-                    i += 1
-                if running is None:
+                continue
+            if status >= 0xF0:
+                # System realtime/other status bytes are not expected in SMF.
+                i += 1
+                continue
+
+            if status & 0x80:
+                running = status
+                i += 1
+            if running is None:
+                break
+            status = running
+            etype = status & 0xF0
+            chan = status & 0x0F
+
+            if etype in (0x80, 0x90):
+                if i + 1 >= len(body):
                     break
-                s = running
-                etype = s & 0xF0
-                chan = s & 0x0F
-                if etype in (0x80, 0x90):
-                    if i + 1 >= len(body):
-                        break
-                    note = body[i]
-                    vel = body[i + 1]
-                    i += 2
-                    if chan == 9:
-                        continue
-                    if etype == 0x90 and vel > 0:
-                        onsets[(chan, note)] = t
-                    else:
-                        st = onsets.pop((chan, note), None)
-                        if st is not None:
-                            notes.append((note, st / ppq, (t - st) / ppq))
+                note = body[i]
+                vel = body[i + 1]
+                i += 2
+                if chan == 9:
+                    continue
+                key = (chan, note)
+                if etype == 0x90 and vel > 0:
+                    active.setdefault(key, []).append(t)
                 else:
-                    i += 1 if etype in (0xC0, 0xD0) else 2
+                    starts = active.get(key)
+                    if starts:
+                        st = starts.pop(0)
+                        if not starts:
+                            active.pop(key, None)
+                        notes.append((note, st / ppq, max(1, t - st) / ppq))
+            elif etype in (0xC0, 0xD0):
+                i += 1
+            else:
+                i += 2
+
+        # Close hanging notes at the end of the track.
+        for (chan, note), starts in active.items():
+            for st in starts:
+                notes.append((note, st / ppq, max(1, t - st) / ppq))
 
         if notes:
-            beats_per_measure = 4.0
-            if meter:
-                beats_per_measure = float(meter.split("/")[0])
-            v = Voice(name=f"track {trk}")
-            for midi, start, duration in notes:
+            v = Voice(name=track_name or f"track {trk + 1}")
+            for midi, start, duration in sorted(notes, key=lambda n: (n[1], n[0])):
                 v.notes.append(Note(midi=midi, start=start, duration=duration,
                                     voice_index=len(score.voices),
-                                    measure=int(start // beats_per_measure) + 1))
+                                    measure=0))
             score.voices.append(v)
 
     if not score.voices:
         raise EngineError(ERR_NO_VOICES, "file contains no notes")
-    score.fifths = key_fifths if key_fifths is not None else 0
+
     score.meter = meter or "4/4"
+    score.fifths = key_fifths if key_fifths is not None else 0
+    score.mode = key_mode
+    score.tempo = tempo or 120
+    score.key_explicit = key_fifths is not None
+    score.time_explicit = meter is not None
+    if tempo_count > 1:
+        _log_meta(score, "tempo")
+    if meter_count > 1:
+        _log_meta(score, "拍号")
+    if key_count > 1:
+        _log_meta(score, "调号")
+
+    # Approximate measure numbers; normalize will rebuild the real table.
+    bar = beats_per_measure(score.meter)
+    for v in score.voices:
+        for n in v.notes:
+            n.measure = int(n.start / bar) + 1
     return score

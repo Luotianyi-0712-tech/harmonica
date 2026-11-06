@@ -5,3 +5,6 @@ __pycache__/
 _smoke.musicxml
 frontend/node_modules/
 frontend/dist/
+data/
+artifacts/
+*.log
