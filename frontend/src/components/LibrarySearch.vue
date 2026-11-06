@@ -80,6 +80,12 @@ function applySuggestion(value) {
   search()
 }
 
+function openUrl(url) {
+  if (url && typeof window !== 'undefined') {
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+}
+
 function openCard(card) {
   if (card?.url && typeof window !== 'undefined') {
     window.open(card.url, '_blank', 'noopener,noreferrer')
@@ -166,6 +172,8 @@ watch(() => props.limit, search)
           <template v-else>
             <button v-if="item.file_url" class="ghost" type="button" @click="openExternal(item)">直接下载</button>
             <button v-else class="ghost" type="button" @click="openExternal(item)">去原站</button>
+            <button v-if="item.search_url && item.search_url !== item.page_url"
+                    class="ghost" type="button" @click="openUrl(item.search_url)">备用搜索</button>
             <span class="drag-hint">下载后拖进来</span>
           </template>
         </div>

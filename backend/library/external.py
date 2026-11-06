@@ -16,7 +16,7 @@ from .models import PROVIDERS, external_to_dict
 # (or too few) hits, so the user always gets somewhere useful.
 SEARCH_CARDS = (
     ("musescore", "MuseScore.com", "https://musescore.com/sheetmusic?text={q}",
-     "全球社区谱；中文曲名也能搜，MIDI 下载常需登录/Pro"),
+     "全球社区谱；中文曲名也能搜；可能需人机验证/登录"),
     ("ccguitar", "虫虫钢琴", "https://www.ccguitar.cn/search.php?keyword={q}",
      "中文流行钢琴谱；部分需登录/VIP，仅跳转不抓取"),
     ("bilibili", "Bilibili", "https://search.bilibili.com/all?keyword={q}%20简谱",
