@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 
 const props = defineProps({
   layout: { type: Object, default: null },
@@ -11,6 +11,7 @@ const props = defineProps({
 const emit = defineEmits(['select', 'note-click'])
 
 const pageIndex = ref(0)
+const scrollEl = ref(null)
 const pageList = computed(() => (props.pages && props.pages.length ? props.pages : (props.layout ? [props.layout] : [])))
 const activeDoc = computed(() => pageList.value[pageIndex.value] || props.layout || null)
 const page = computed(() => activeDoc.value?.page || { width: 2480, height: 3508 })
@@ -22,6 +23,14 @@ const pages = computed(() => activeDoc.value?.meta?.pages || pageList.value.leng
 const pageNo = computed(() => activeDoc.value?.meta?.page || pageIndex.value + 1)
 
 watch(() => pageList.value.length, () => { pageIndex.value = 0 })
+watch(pageIndex, () => {
+  nextTick(() => {
+    if (scrollEl.value) {
+      scrollEl.value.scrollLeft = 0
+      scrollEl.value.scrollTop = 0
+    }
+  })
+})
 watch(activeIndex, (idx) => {
   if (idx < 0) return
   const found = pageList.value.findIndex((p) => (p.hitboxes || []).some((h) => h.event_index === idx))
@@ -52,7 +61,7 @@ function selectHit(box) {
       <strong>简谱布局尚未就绪</strong>
       <span>M3 layout JSON 返回后，这里会按 300dpi A4 坐标绘制。</span>
     </div>
-    <div v-else class="canvas-scroll">
+    <div v-else class="canvas-scroll" ref="scrollEl">
       <svg :viewBox="viewBox" role="img" aria-label="标准简谱谱面" data-testid="jianpu-svg"
            preserveAspectRatio="xMidYMin meet">
         <rect :width="page.width" :height="page.height" fill="#ffffff" />

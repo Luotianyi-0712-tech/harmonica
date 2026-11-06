@@ -17,7 +17,8 @@ class TestTransposedKey:
         assert key_label(2) == "D（2#）"
         assert key_label(-1) == "F（1b）"
         assert key_label(0) == "C（无升降号）"
-        assert key_label(0, "minor") == "Cm（无升降号）"
+        assert key_label(0, "minor") == "Am（无升降号）"
+        assert key_label(1, "minor") == "Em（1#）"
 
     def test_tonic_pc(self):
         assert tonic_pc(0, "major") == 0

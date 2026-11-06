@@ -24,9 +24,12 @@ def transposed_key(fifths: int, semitones: int) -> int:
 
 
 def key_label(fifths: int, mode: str = "major") -> str:
-    name = KEY_NAMES[fifths]
     if mode == "minor":
-        name += "m"
+        # ``fifths`` is the key signature (relative major); the actual minor
+        # tonic is a minor third below it (A minor -> fifths 0 -> "Am", not Cm).
+        name = _PC[(FIFTHS_TO_PC[fifths] - 3) % 12] + "m"
+    else:
+        name = KEY_NAMES[fifths]
     n = abs(fifths)
     acc = "无升降号" if n == 0 else f"{n}{'#' if fifths > 0 else 'b'}"
     return f"{name}（{acc}）"
