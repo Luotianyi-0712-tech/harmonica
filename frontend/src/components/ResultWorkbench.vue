@@ -158,7 +158,8 @@ function onExportError(payload) {
       </div>
 
       <div v-show="view === 'score'" class="score-area">
-        <JianpuCanvas :layout="layout" :current-index="currentIndex" :selected-index="selectedIndex"
+        <JianpuCanvas :layout="layout" :pages="result.layers?.jianpu?.pages || []"
+                      :current-index="currentIndex" :selected-index="selectedIndex"
                       @select="selectEvent" @note-click="selectEvent" />
         <div v-if="!layout" class="layout-missing">
           M3 layout JSON 尚未返回，简谱画布留白；指法行与文本仍可用。

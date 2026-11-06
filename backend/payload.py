@@ -120,7 +120,7 @@ def _measure_stats(score: Score, melody) -> tuple[int, int]:
 def _build_jianpu(score: Score, conv: ConversionResult, tonic: int) -> dict:
     """Build the v2 jianpu IR + layout + SVG from the same melody as tabs."""
     try:
-        from engine.jianpu import from_melody, layout, to_svg
+        from engine.jianpu import from_melody, layout, layout_all, to_svg
         # Jianpu uses 1=relative major for minor keys; score.fifths is the
         # key signature, so KEY_NAMES[fifths] is exactly the jianpu key.
         js = from_melody(
@@ -128,10 +128,12 @@ def _build_jianpu(score: Score, conv: ConversionResult, tonic: int) -> dict:
             key_label=KEY_NAMES.get(score.fifths, "C"), mode=score.mode,
             meter=score.meter, tempo=score.tempo, measures=score.measures,
             pickup_beats=score.pickup_beats)
-        doc = layout(js)
+        docs = layout_all(js)
+        doc = docs[0]
         svg = to_svg(doc)
     except Exception as exc:
-        return {"ir": None, "layout": None, "svg": None, "error": str(exc)}
+        return {"ir": None, "layout": None, "pages": [], "svg": None,
+                "error": str(exc)}
     ir = {
         "title": js.title,
         "composer": js.composer,
@@ -145,7 +147,7 @@ def _build_jianpu(score: Score, conv: ConversionResult, tonic: int) -> dict:
         "events": [asdict(e) for e in js.events],
         "warnings": list(js.warnings),
     }
-    return {"ir": ir, "layout": doc, "svg": svg, "error": None}
+    return {"ir": ir, "layout": doc, "pages": docs, "svg": svg, "error": None}
 
 def score_from_dict(data: dict) -> Score:
     """Rebuild a ``Score`` from the v2 JSON shape (used by /api/render)."""

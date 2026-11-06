@@ -126,18 +126,20 @@ def _header(score: JianpuScore, page: int, pages: int) -> list[dict]:
     items: list[dict] = []
     y = MARGIN_T
     if score.title:
-        items.append(_text(PAGE_W / 2, y + 96, score.title, 92, CLASS_HEADER,
+        n = len(score.title)
+        size = 84 if n <= 18 else (64 if n <= 30 else 52)
+        items.append(_text(PAGE_W / 2, y + 132, score.title, size, CLASS_HEADER,
                            align="middle"))
     if score.composer:
-        items.append(_text(PAGE_W - MARGIN_R, y + 144, score.composer, 34,
+        items.append(_text(PAGE_W - MARGIN_R, y + 180, score.composer, 34,
                            CLASS_META, align="end"))
     meta = "   ".join(x for x in [
         f"1={score.key_label or 'C'}",
         score.meter,
-        f"♩={score.tempo}" if score.tempo else "",
+        f"速度 {score.tempo}" if score.tempo else "",
     ] if x)
-    items.append(_text(MARGIN_L, y + 178, meta, 40, CLASS_META))
-    items.append(_text(PAGE_W - MARGIN_R, y + 34,
+    items.append(_text(MARGIN_L, y + 214, meta, 40, CLASS_META))
+    items.append(_text(PAGE_W - MARGIN_R, y + 26,
                        f"第 {page} 页 / 共 {pages} 页", 28, CLASS_META,
                        align="end"))
     return items

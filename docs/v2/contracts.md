@@ -49,9 +49,11 @@ frontend/* ─> backend HTTP only（不解析中文串）
       {"id": "n0", "midi": 67, "start": 0.0, "duration": 1.0,
        "measure": 1, "voice_index": 0,
        "tie_to_next": false, "tie_from_prev": false,
-       "is_rest": false, "confidence": 1.0, "source_span": null}
+       "is_rest": false, "confidence": 1.0, "source_span": null,
+       "tuplet": null}
     ]}
   ],
+  "rests": [],
   "source": {"kind": "midi", "name": "minuet.mid", "url": null, "license": null},
   "warnings": []
 }
@@ -119,7 +121,8 @@ id    := "@" [A-Za-z0-9_-]+
      "measure": 1, "tie": false, "confidence": 1.0}
   ],
   "target": {"backend": "chromatic", "harp_key": "C", "position": 1,
-              "bend_level": "L2", "overblow": false, "transpose_semitones": 0},
+              "bend_level": "L2", "overblow": false, "transpose_semitones": 0,
+              "harp_note": "基准琴：12 孔 C 调半音阶"},
   "events": [
     {"index": 0, "event_id": "n0", "kind": "note", "midi": 67,
      "degree": "5", "acc": "", "oct": 0, "beats": 1.0,
@@ -128,7 +131,7 @@ id    := "@" [A-Za-z0-9_-]+
      "flags": [], "review_id": null}
   ],
   "layers": {
-    "jianpu": {"ir": {}, "layout": {}, "svg": "<svg…>"},
+    "jianpu": {"ir": {}, "layout": {}, "pages": [{}, {}], "svg": "<svg…>"},
     "tab_text": "…",
     "number_text": "…",
     "baseline_tab": ["6↑", "6↑", "7↓"]

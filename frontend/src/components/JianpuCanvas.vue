@@ -1,21 +1,32 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
   layout: { type: Object, default: null },
+  pages: { type: Array, default: () => [] },
   currentIndex: { type: Number, default: -1 },
   selectedIndex: { type: Number, default: -1 },
   zoom: { type: String, default: 'fit' },
 })
 const emit = defineEmits(['select', 'note-click'])
 
-const page = computed(() => props.layout?.page || { width: 2480, height: 3508 })
+const pageIndex = ref(0)
+const pageList = computed(() => (props.pages && props.pages.length ? props.pages : (props.layout ? [props.layout] : [])))
+const activeDoc = computed(() => pageList.value[pageIndex.value] || props.layout || null)
+const page = computed(() => activeDoc.value?.page || { width: 2480, height: 3508 })
 const viewBox = computed(() => `0 0 ${page.value.width} ${page.value.height}`)
-const hitboxes = computed(() => props.layout?.hitboxes || [])
+const hitboxes = computed(() => activeDoc.value?.hitboxes || [])
 const activeIndex = computed(() => (props.currentIndex >= 0 ? props.currentIndex : props.selectedIndex))
 const activeBox = computed(() => hitboxes.value.find((h) => h.event_index === activeIndex.value) || null)
-const pages = computed(() => props.layout?.meta?.pages || 1)
-const pageNo = computed(() => props.layout?.meta?.page || 1)
+const pages = computed(() => activeDoc.value?.meta?.pages || pageList.value.length || 1)
+const pageNo = computed(() => activeDoc.value?.meta?.page || pageIndex.value + 1)
+
+watch(() => pageList.value.length, () => { pageIndex.value = 0 })
+watch(activeIndex, (idx) => {
+  if (idx < 0) return
+  const found = pageList.value.findIndex((p) => (p.hitboxes || []).some((h) => h.event_index === idx))
+  if (found >= 0 && found !== pageIndex.value) pageIndex.value = found
+})
 
 function textAnchor(item) {
   if (item.align === 'end' || ['meta', 'footer'].includes(item.class)) return 'end'
@@ -37,7 +48,7 @@ function selectHit(box) {
 
 <template>
   <div class="jianpu-canvas" :class="`zoom-${zoom}`" data-testid="jianpu-canvas">
-    <div v-if="!layout" class="canvas-empty">
+    <div v-if="!activeDoc" class="canvas-empty">
       <strong>简谱布局尚未就绪</strong>
       <span>M3 layout JSON 返回后，这里会按 300dpi A4 坐标绘制。</span>
     </div>
@@ -46,7 +57,7 @@ function selectHit(box) {
            preserveAspectRatio="xMidYMin meet">
         <rect :width="page.width" :height="page.height" fill="#ffffff" />
         <g class="jp-items">
-          <template v-for="(item, i) in layout.items" :key="i">
+          <template v-for="(item, i) in activeDoc.items" :key="i">
             <text v-if="item.type === 'text'" :x="item.x" :y="item.y"
                   :font-size="item.size || 36" :text-anchor="textAnchor(item)"
                   :class="['jp-item', `jp-${item.class || 'text'}`]">{{ item.text }}</text>
@@ -76,8 +87,15 @@ function selectHit(box) {
               @keydown.space.prevent="selectHit(box)" />
       </svg>
     </div>
-    <div v-if="layout" class="canvas-foot">
-      <span>第 {{ pageNo }} / {{ pages }} 页 · A4 300dpi · 点击谱面音符可试听/定位</span>
+    <div v-if="activeDoc" class="canvas-foot">
+      <span class="page-nav">
+        <button type="button" class="ghost" :disabled="pageIndex <= 0"
+                @click="pageIndex -= 1">上一页</button>
+        <span>第 {{ pageNo }} / {{ pages }} 页</span>
+        <button type="button" class="ghost" :disabled="pageIndex >= pageList.length - 1"
+                @click="pageIndex += 1">下一页</button>
+        <span>· A4 300dpi · 点击谱面音符可试听/定位</span>
+      </span>
       <span class="legend"><i class="legend-play"></i> 播放中 <i class="legend-select"></i> 选中</span>
     </div>
   </div>
@@ -91,6 +109,8 @@ function selectHit(box) {
 .canvas-empty { display: grid; gap: 4px; text-align: center; padding: 44px 18px; color: var(--text-faint); font-size: 13px; }
 .canvas-empty strong { color: var(--text-soft); }
 .canvas-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 7px 12px; font-size: 11px; color: var(--text-faint); border-top: 1px solid var(--border); background: #fcfefd; }
+.page-nav { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.page-nav .ghost { padding: 2px 8px; font-size: 11px; }
 .legend { display: inline-flex; align-items: center; gap: 6px; }
 .legend-play, .legend-select { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-left: 4px; }
 .legend-play { background: rgba(16, 185, 129, .25); border: 1px solid #10b981; }

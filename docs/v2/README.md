@@ -2,7 +2,7 @@
 
 > 状态：**P0 已实施并部署（2026-11-06）；P1 增强未做。**
 > 依据：2026-11-06 的五路调研（曲库 / 图片 OMR / 简谱规范 / 音频 / 架构）+ 主人当天的三条修改意见。
-> 本文件是总入口。产品 spec 见 `spec.md`，共享契约见 `contracts.md`，完整测试见 `test-plan.md`，M1–M9 切片见 `slices/`。
+> 本文件是总入口。产品 spec 见 `spec.md`，共享契约见 `contracts.md`，完整测试见 `test-plan.md`，M1–M9 切片见 `slices/`，P0 验收见 `acceptance-report.md`。
 > `to-spec` 技能在本机是 `disable-model-invocation`，模型不能直接调用；本目录按它的模板与流程手工落地，且按主人要求**不发布到 issue tracker**。
 > `spec.md` 是 to-spec 主 spec；`slices/M1–M9` 是执行切片，按 to-spec 的"实现决策/测试决策/不做"精神展开为**写作用域/并行子切片/验收/DoD**，不逐片重复 9 份用户故事。
 
