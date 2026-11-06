@@ -73,10 +73,10 @@ def api_search(
         body = search(con, q, provider=provider, tier=tier, genre=genre, key=key,
                       composer=composer, page=page, page_size=page_size)
         want_external = (tier or "").upper() != "A"
-        external = search_external(con, q, provider=provider, limit=10) if want_external else []
+        external = search_external(con, q, provider=provider, limit=30) if want_external else []
         body["external_results"] = external
         body["external_total"] = len(external)
-        body["search_cards"] = search_cards(q) if want_external else []
+        body["search_cards"] = search_cards(q, limit=5) if want_external else []
         body["mode"] = libdb.library_mode()
         return body
 

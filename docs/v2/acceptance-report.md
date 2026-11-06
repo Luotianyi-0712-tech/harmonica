@@ -7,10 +7,10 @@
 
 | 层 | 结果 | 说明 |
 |---|---|---|
-| 后端 pytest | **429 passed, 1 skipped**（102s） | 含解析/Score/简谱/文本/曲库/OMR/音频/API/jobs |
-| 前端 Vitest | **35 passed / 9 files** | api、useSession、useJob、JianpuCanvas、抽屉、复核门禁、导出、路由 |
+| 后端 pytest | **433 passed, 1 skipped**（109s，含中文搜索） | 含解析/Score/简谱/文本/曲库/OMR/音频/API/jobs |
+| 前端 Vitest | **37 passed / 10 files** | api、useSession、useJob、JianpuCanvas、抽屉、复核门禁、导出、路由 |
 | 前端 build | 成功 | `dist/index.html 1.10kB`、CSS 39.99kB、JS 182.51kB |
-| 端到端 harness | **7/7 passed** | `scripts/e2e/run_full_chain.py --all` |
+| 端到端 harness | **8/8 passed** | `scripts/e2e/run_full_chain.py --all`（含中文搜索） |
 | OMR slow（homr 真模型） | 1 passed / 109s / 峰值 1.19GB | `OMR_SLOW=1 pytest tests/test_omr_homr.py -m slow` |
 | 音频真模型 | 60s 端到端 9–10s / 峰值 390MB | basic-pitch ONNX，合成单旋律 F1 0.93 |
 
@@ -27,6 +27,15 @@
 - 五线谱 `cwmrhondda_p2.png`：homr 成功，melody 126 音 / 29 小节，`measures_ok 16/29`，整链 106–152s。
 - 封面负例 `cwmrhondda.png`：`unknown 0.46` → 422「看起来是文字或封面，不是乐谱」。
 - 六线谱 → 明确「暂不支持自动识别」；oemer 标 broken 且不进默认链；PDF 先 300dpi 渲染。
+
+
+### 中文/流行搜索（2026-11-06 返工）
+- 旧问题：PDMX 222,804 条 **0 条中文标题 / 0 条拼音**；FTS5 不切中文；前端又没渲染 `search_cards`，所以「小星星」显示 0 条。
+- 修复：`backend/library/aliases.py`（OpenCC 简繁 + pypinyin 全拼/首字母 + 100 组中英别名）、`search.py` 逐 variant 匹配、`external.py` 中文 B 行/拼音/搜索卡、`LibrarySearch.vue` 渲染 cards/suggestions/别名提示。
+- 中文 B 目录：145 条（伍佰 26、洛天依 32、周杰伦/林俊杰/邓紫棋/陈奕迅/五月天等），只存原站搜索链接，不抓取文件。
+- 实测：小星星 A 28（matched Twinkle…）、致爱丽丝 A 8、贝多芬 A 397、周杰伦 A 6；伍佰 B 26/洛天依 B 32；突然的自我、挪威的森林、权御天下、达拉崩吧、普通disco、九九八十一均能搜到 B 行；`wubai`/`xiaoxingxing` 拼音可用。
+- 新增测试：`tests/test_library_cn_search.py`（4 条）、`frontend/tests/librarySearch.test.js`（2 条）。
+- 方案与调研：`docs/v2/library-search-rework-plan.md`。
 
 ### 音频 L1（M8）
 - 8 秒合成旋律：`/api/jobs/audio` 成功，16 events，阶段 decode→transcribe→quantize→key→score→render。
@@ -53,7 +62,7 @@ curl -fsS https://home-nas.tail4c9a02.ts.net:8448/api/health
 
 ## 4. 仍未完成 / P1 清单
 
-1. **完整 32 条 T1–T10 验收语料**：当前 E2E 为 7 条核心链（3 个 MusicXML、互转、曲库、简谱 OMR、音频）；真实钢琴谱照片/多页 PDF/真实录音语料、指标阈值尚未全量跑。
+1. **完整 32 条 T1–T10 验收语料**（中文搜索已补 4+2 条）：当前 E2E 为 7 条核心链（3 个 MusicXML、互转、曲库、简谱 OMR、音频）；真实钢琴谱照片/多页 PDF/真实录音语料、指标阈值尚未全量跑。
 2. **简谱排版观感**：自然宽度打包 + 行内拉伸已解决重叠；标题/词曲/页码/meta 对齐已修；仍可继续 polish 末小节留白、个别梁的视觉连续性。
 3. **OMR 质量**：五线谱 16/29 小节拍数正确，低于测试计划 clean ≥0.90 的目标；需要纠正/进一步改进和弦折叠与小节切分。
 4. **音频真实录音**：只测合成单旋律；真实口琴/长笛/流行歌 F1 未测。

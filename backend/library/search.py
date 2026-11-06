@@ -5,6 +5,7 @@ import re
 import sqlite3
 
 from .db import SCHEMA_VERSION
+from .aliases import query_variants, suggestions as alias_suggestions
 from .models import PIECE_FIELDS, piece_to_dict
 
 _CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff]")
@@ -80,7 +81,7 @@ def _like_search(con: sqlite3.Connection, q: str, where: str, args: list,
     return total, rows
 
 
-def search(con: sqlite3.Connection, q: str = "", *,
+def _search_impl(con: sqlite3.Connection, q: str = "", *,
            provider: str | None = None, tier: str | None = None,
            genre: str | None = None, key: str | None = None,
            composer: str | None = None,
@@ -162,6 +163,45 @@ def popular(con: sqlite3.Connection, limit: int = 8) -> list[dict]:
         "SELECT * FROM pieces ORDER BY popularity DESC, id LIMIT ?",
         (max(1, int(limit)),)).fetchall()
     return [piece_to_dict(r) for r in rows]
+
+
+def search(con: sqlite3.Connection, q: str = "", *,
+           provider: str | None = None, tier: str | None = None,
+           genre: str | None = None, key: str | None = None,
+           composer: str | None = None,
+           page: int = 1, page_size: int = 20) -> dict:
+    """Search with Chinese/English/pinyin alias resolution.
+
+    The first query variant with hits wins; the response records the original
+    query, the matched alias and human suggestions. This is what makes
+    ``小星星`` find ``Twinkle Twinkle Little Star`` and ``贝多芬`` find
+    ``Beethoven`` without translating the 222k-row catalogue.
+    """
+    raw = (q or "").strip()
+    if not raw:
+        return _search_impl(con, q, provider=provider, tier=tier, genre=genre,
+                            key=key, composer=composer, page=page,
+                            page_size=page_size)
+    tried: list[str] = []
+    for variant in query_variants(raw):
+        tried.append(variant)
+        body = _search_impl(con, variant, provider=provider, tier=tier,
+                            genre=genre, key=key, composer=composer,
+                            page=page, page_size=page_size)
+        if body["total"] > 0:
+            body["query"] = raw
+            body["matched_query"] = variant
+            body["tried_queries"] = tried
+            body["suggestions"] = alias_suggestions(raw)
+            return body
+    body = _search_impl(con, raw, provider=provider, tier=tier, genre=genre,
+                        key=key, composer=composer, page=page,
+                        page_size=page_size)
+    body["query"] = raw
+    body["matched_query"] = None
+    body["tried_queries"] = tried
+    body["suggestions"] = alias_suggestions(raw)
+    return body
 
 
 __all__ = ["search", "get_piece", "get_files", "get_midi", "popular", "clamp_page",

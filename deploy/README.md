@@ -27,6 +27,7 @@ tailscale serve status
 - `/home/luo/harp-tab-data/library.db`：PDMX 222,804 首（约 1.3GB）
 - `/home/luo/harp-tab-data/`：cache/exports/jobs
 - 曲库重跑：`python scripts/library/ingest_pdmx.py --tar /tmp/pdmx_mid.tar.gz --csv /tmp/PDMX.csv --db /home/luo/harp-tab-data/library.db`
+- 中文流行 B 目录：`python scripts/library/seed_cn_catalog.py --db /home/luo/harp-tab-data/library.db`（只写外链，不抓文件）
 
 ## 5. 回滚
 ```bash

@@ -18,3 +18,7 @@ pydantic>=2.6
 # Uncomment to bake into an image:
 # homr
 # oemer
+
+# Chinese/pinyin search (library)
+pypinyin>=0.50
+opencc-python-reimplemented>=0.1.7

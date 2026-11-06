@@ -9,13 +9,18 @@ from __future__ import annotations
 import sqlite3
 from urllib.parse import quote
 
+from .aliases import normalize_query, query_variants
 from .models import PROVIDERS, external_to_dict
 
 # Filled with the URL-encoded user query; shown when the local catalogue has no
 # (or too few) hits, so the user always gets somewhere useful.
 SEARCH_CARDS = (
     ("musescore", "MuseScore.com", "https://musescore.com/sheetmusic?text={q}",
-     "130 万份社区谱；多数可在线看，MIDI 下载常需登录/Pro"),
+     "全球社区谱；中文曲名也能搜，MIDI 下载常需登录/Pro"),
+    ("ccguitar", "虫虫钢琴", "https://www.ccguitar.cn/search.php?keyword={q}",
+     "中文流行钢琴谱；部分需登录/VIP，仅跳转不抓取"),
+    ("bilibili", "Bilibili", "https://search.bilibili.com/all?keyword={q}%20简谱",
+     "视频/专栏里找简谱与演奏；仅搜索跳转"),
     ("imslp", "IMSLP", "https://imslp.org/index.php?title=Special:Search&search={q}",
      "89 万份公版谱扫描件；按辖区判定版权"),
     ("bitmidi", "BitMidi", "https://bitmidi.com/search?q={q}",
@@ -40,23 +45,54 @@ def search_cards(q: str, *, limit: int = 3) -> list[dict]:
     return out
 
 
+def _pinyin_forms(text: str) -> set[str]:
+    try:
+        from .aliases import _pinyin_forms as forms
+        return forms(text)
+    except Exception:  # pragma: no cover
+        return set()
+
+
 def search_external(con: sqlite3.Connection, q: str = "", *,
                     provider: str | None = None, limit: int = 20) -> list[dict]:
-    """Curated B-tier rows (title/composer LIKE); no network."""
+    """Curated B-tier rows; Chinese/English/pinyin, still no network.
+
+    The table is small (curated links, currently hundreds), so filtering in
+    Python keeps the pinyin/alias logic simple and lets the same rows answer
+    ``伍佰``, ``wubai`` and ``Wu Bai``.
+    """
     limit = max(1, min(100, int(limit)))
+    q = (q or "").strip()
     clauses, args = [], []
     if provider:
         clauses.append("source = ?")
         args.append(provider)
-    if q.strip():
-        like = f"%{q.strip()}%"
-        clauses.append("(title LIKE ? OR composer LIKE ?)")
-        args.extend([like, like])
     where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
     rows = con.execute(
-        f"SELECT * FROM external_links{where} ORDER BY title COLLATE NOCASE LIMIT ?",
-        args + [limit]).fetchall()
-    return [external_to_dict(r, query=q) for r in rows]
+        f"SELECT * FROM external_links{where} ORDER BY rowid",
+        args).fetchall()
+    if not q:
+        return [external_to_dict(r, query=q) for r in rows[:limit]]
+    variants = [normalize_query(x) for x in query_variants(q)]
+    variants = [x for x in variants if x]
+    out = []
+    for row in rows:
+        title = str(row["title"] or "")
+        composer = str(row["composer"] or "")
+        hay = normalize_query(f"{title} {composer} {row['source'] or ''}")
+        py = set()
+        py |= _pinyin_forms(title)
+        py |= _pinyin_forms(composer)
+        qn = normalize_query(q)
+        py_hit = bool(qn and any(
+            p.startswith(qn) or qn.startswith(p) for p in py if p))
+        tokens = [t for t in qn.split() if t]
+        token_hit = bool(tokens) and all(t in hay for t in tokens)
+        if any(v in hay for v in variants) or py_hit or token_hit:
+            out.append(external_to_dict(row, query=q))
+            if len(out) >= limit:
+                break
+    return out
 
 
 def get_external(con: sqlite3.Connection, link_id: str):

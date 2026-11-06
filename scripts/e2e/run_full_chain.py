@@ -136,6 +136,27 @@ def case_library() -> dict:
             "events": len(out["events"]), "license": first["license"]}
 
 
+
+def case_chinese_search() -> dict:
+    """Chinese/pinyin search must reach A aliases or actionable B rows."""
+    checks = {}
+    for q, expect_a in [("小星星", True), ("致爱丽丝", True),
+                        ("贝多芬", True), ("周杰伦", True)]:
+        body = client.get("/api/library/search", params={"q": q, "page_size": 2}).json()
+        assert body["total"] > 0, f"{q}: no A result"
+        assert body.get("matched_query"), f"{q}: no alias match"
+        checks[q] = {"A": body["total"], "matched": body["matched_query"]}
+    for q in ("伍佰", "伍佰的歌", "洛天依", "洛天依的歌",
+              "突然的自我", "挪威的森林", "权御天下", "达拉崩吧",
+              "普通disco", "九九八十一"):
+        body = client.get("/api/library/search", params={"q": q, "page_size": 2}).json()
+        assert body.get("external_results"), f"{q}: no B row"
+        assert body.get("search_cards"), f"{q}: no origin-site cards"
+        checks[q] = {"B": len(body["external_results"]),
+                     "first": [x["title"] for x in body["external_results"][:2]]}
+    return checks
+
+
 def case_omr() -> dict:
     img = ROOT / ".scratch" / "omr" / "twinkle.jianpu.png"
     if not img.exists():
@@ -179,6 +200,7 @@ CASES = {
     "birthday": lambda: case_import_export(ROOT / "examples" / "happy_birthday.musicxml"),
     "interchange": case_interchange,
     "library": case_library,
+    "chinese_search": case_chinese_search,
     "omr_jianpu": case_omr,
     "audio": case_audio,
 }

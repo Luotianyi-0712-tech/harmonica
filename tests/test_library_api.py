@@ -116,7 +116,7 @@ class TestSearch:
         ext = body["external_results"][0]
         assert ext["convertible"] is False and ext["download_url"] is None
         assert ext["page_url"].startswith("https://musescore.com/")
-        assert len(body["search_cards"]) == 3
+        assert len(body["search_cards"]) == 5
 
     def test_bad_page_param(self, library_db):
         r = client.get("/api/library/search", params={"page": 0})

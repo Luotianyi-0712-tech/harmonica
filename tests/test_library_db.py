@@ -229,7 +229,7 @@ class TestProviders:
         assert len(cards) == 3
         assert all(c["tier"] == "B" and not c["convertible"] for c in cards)
         assert all("%E5" in c["url"] or "text=" in c["url"] for c in cards)
-        assert {c["provider"] for c in cards} == {"musescore", "imslp", "bitmidi"}
+        assert {c["provider"] for c in cards} == {"musescore", "ccguitar", "bilibili"}
 
     def test_normalize_license(self):
         assert normalize_license("publicdomain") == "Public Domain"

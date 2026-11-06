@@ -20,7 +20,7 @@ pytestmark = pytest.mark.unit
 class TestSearchCards:
     def test_three_origins(self):
         cards = search_cards("moonlight sonata")
-        assert [c["provider"] for c in cards] == ["musescore", "imslp", "bitmidi"]
+        assert [c["provider"] for c in cards] == ["musescore", "ccguitar", "bilibili"]
         assert all(c["tier"] == "B" and c["convertible"] is False for c in cards)
         assert cards[0]["url"] == "https://musescore.com/sheetmusic?text=moonlight%20sonata"
 
