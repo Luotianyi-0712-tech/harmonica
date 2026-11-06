@@ -14,9 +14,12 @@ from .base import (OMREngine, OMREngineUnavailable, OMRError, OMRRecognitionErro
                    OMRResult)
 from .audiveris import AudiverisEngine
 from .homr import HomrEngine
+from .jianpu import JianpuEngine
 from .oemer import OemerEngine
 
-# default preference order: homr (photos) -> oemer -> audiveris (clean PDFs)
+# default preference order for staff notation: homr (photos) -> oemer -> audiveris.
+# The jianpu (数字谱) engine is never part of this chain — it is selected
+# explicitly by notation, because it recognises a different notation family.
 _DEFAULT_ORDER = ("homr", "oemer", "audiveris")
 
 
@@ -25,6 +28,7 @@ def _default_engines() -> dict[str, OMREngine]:
         "homr": HomrEngine(),
         "oemer": OemerEngine(),
         "audiveris": AudiverisEngine(),
+        "jianpu": JianpuEngine(),
     }
 
 
@@ -57,17 +61,19 @@ class OMRRegistry:
         return eng
 
     def available(self) -> list[str]:
-        return [n for n in self._order
+        names = list(self._order) + [n for n in self._engines if n not in self._order]
+        return [n for n in names
                 if n in self._engines and self._engines[n].available()]
 
     def status(self) -> list[dict]:
         out = []
-        for name in self._order:
+        names = list(self._order) + [n for n in self._engines if n not in self._order]
+        for name in names:
             eng = self._engines.get(name)
             if eng is None:
                 continue
             out.append({"name": name, "available": eng.available(),
-                        "media": eng.media})
+                        "media": eng.media, "notation": eng.notation})
         return out
 
     def recognize(self, data: bytes, *, filename: str = "", hint: str = "",

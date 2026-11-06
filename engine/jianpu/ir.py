@@ -23,13 +23,11 @@ import math
 from dataclasses import dataclass, field
 
 from ..model import Note
+from ..tables import DEGREE_ACC
 
 # Major-scale offsets from the tonic pitch class -> (degree digit, accidental).
-_DEGREE = {
-    0: ("1", ""), 2: ("2", ""), 4: ("3", ""), 5: ("4", ""),
-    7: ("5", ""), 9: ("6", ""), 11: ("7", ""),
-    1: ("2", "b"), 3: ("3", "b"), 6: ("4", "#"), 8: ("6", "b"), 10: ("7", "b"),
-}
+# Derived from the one shared spelling table so every producer agrees.
+_DEGREE = {rel: (text[-1], text[:-1]) for rel, text in DEGREE_ACC.items()}
 
 # quarter-note units -> (underlines, dashes, dots) for the undotted base value.
 # underlines = beams below the digit (eighth=1, sixteenth=2); dashes = trailing
@@ -110,18 +108,25 @@ def notate(beats: float) -> tuple[int, int, int]:
     return underlines, dashes, dots
 
 
-def degree_of(midi: int, tonic_pc: int) -> tuple[str, int, str]:
-    """Return (degree digit, octave layer, accidental) for a MIDI note."""
+def degree_of(midi: int, tonic_pc: int,
+              *, tonic_ref_midi: int | None = None) -> tuple[str, int, str]:
+    """Return (degree digit, octave layer, accidental) for a MIDI note.
+
+    ``tonic_ref_midi`` overrides the octave reference for the dot layer
+    (default 60 + tonic_pc, i.e. GCSE-ish octave 4). Pass ``72 + tonic_pc`` to
+    match the 数字谱 text convention used by :mod:`engine.numbertab`.
+    """
     rel = (midi - tonic_pc) % 12
     digit, acc = _DEGREE[rel]
-    tonic_ref = 60 + tonic_pc           # tonic in scientific octave 4
-    oct_layer = (midi - tonic_ref) // 12
+    ref = tonic_ref_midi if tonic_ref_midi is not None else 60 + tonic_pc
+    oct_layer = (midi - ref) // 12
     return digit, oct_layer, acc
 
 
 def from_notes(notes: list[Note], tonic_pc: int, *, title: str = "",
                key_label: str = "", mode: str = "major", meter: str = "4/4",
-               tempo: int = 90, include_rests: bool = True) -> JianpuScore:
+               tempo: int = 90, include_rests: bool = True,
+               tonic_ref_midi: int | None = None) -> JianpuScore:
     """Convert a flat note stream into a :class:`JianpuScore`.
 
     ``notes`` must be a single melody line sorted by start time (the engine's
@@ -141,7 +146,8 @@ def from_notes(notes: list[Note], tonic_pc: int, *, title: str = "",
     for n in sorted(notes, key=lambda x: (x.measure, x.start)):
         if include_rests and n.measure == prev_measure and n.start > prev_end + 1e-6:
             _fill_rests(events, prev_end, n.start - prev_end, n.measure)
-        digit, oct_layer, acc = degree_of(n.midi, tonic_pc)
+        digit, oct_layer, acc = degree_of(n.midi, tonic_pc,
+                                          tonic_ref_midi=tonic_ref_midi)
         underlines, dashes, dots = notate(n.duration)
         ev = JianpuEvent(
             degree=digit, acc=acc, oct=oct_layer, beats=n.duration,
@@ -166,7 +172,8 @@ def from_notes(notes: list[Note], tonic_pc: int, *, title: str = "",
 
 
 def from_score(score, voice_index: int = 0, *, tempo: int = 90,
-               include_rests: bool = True) -> JianpuScore:
+               include_rests: bool = True,
+               tonic_ref_midi: int | None = None) -> JianpuScore:
     """Convert an engine :class:`~engine.model.Score` to a :class:`JianpuScore`.
 
     ``voice_index`` selects which parsed voice becomes the jianpu melody line
@@ -190,7 +197,8 @@ def from_score(score, voice_index: int = 0, *, tempo: int = 90,
     return from_notes(voice.notes, tonic,
                       title=score.title, key_label=_key_label(score.fifths, score.mode),
                       mode=score.mode, meter=score.meter, tempo=tempo,
-                      include_rests=include_rests)
+                      include_rests=include_rests,
+                      tonic_ref_midi=tonic_ref_midi)
 
 
 def _beats_per_measure(meter: str) -> float:

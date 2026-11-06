@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
 from engine.export import export_midi
 from engine.jianpu import from_score as jianpu_from_score
 from engine.jianpu import to_svg as jianpu_to_svg
+from engine.jianputext import event_token, parse_number_text
 from engine.melody import extract_melody
 from engine.model import EngineError, Note, Score, Voice
 from engine.numbertab import number_tokens
@@ -26,8 +27,11 @@ from engine.omr import engine_status as omr_engine_status
 from engine.omr import recognize as omr_recognize
 from engine.parsing import parse_input
 from engine.pipeline import Options, convert, convert_score
+from engine.tabmeta import readable_tab, tab_parts
 from engine.tabparse import parse_tab
-from engine.transpose import tonic_pc
+from engine.tabtext import format_tab_block
+from engine.tables import note_name
+from engine.transpose import tonic_pc, transposed_key
 
 _FMT_BY_EXT = {"musicxml": "musicxml", "xml": "musicxml",
                "mid": "midi", "midi": "midi", "abc": "abc"}
@@ -79,13 +83,35 @@ def _opts(backend: str, bend_level: str, overblow: bool, harp_key_midi: int | No
                    suggest_adaptation=suggest_adaptation)
 
 
+def _tab_text_of(result) -> str:
+    """Unified text-tab block for a ConversionResult (数字谱 + 口琴指法)."""
+    melody = result.melody
+    measures = [n.measure for n in melody]
+    tabs = [readable_tab(t) for t in result.tabs]
+    # tab lists are 1:1 with the melody for every backend; guard anyway so a
+    # future mismatch degrades to a bar-less row instead of misaligning bars.
+    tab_measures = measures if len(measures) == len(tabs) else None
+    return format_tab_block(
+        numbers=number_tokens(melody, tonic_pc_of(result)),
+        tabs=tabs,
+        number_measures=measures, tab_measures=tab_measures,
+        key_label=result.key_label, harp_note=result.harp_note,
+        meta=result.score.meter, kind=result.backend)
+
+
 def _serialize(result) -> dict:
+    melody = result.melody
+    numbers = number_tokens(melody, tonic_pc_of(result))
+    readable = [readable_tab(t) for t in result.tabs]
     return {
         "note_names": result.note_names,
         "tabs": result.tabs,
-        "number_tokens": number_tokens(result.melody, tonic_pc_of(result)),
+        "readable_tabs": readable,
+        "positions": [tab_parts(t) for t in result.tabs],
+        "number_tokens": numbers,
+        "tab_text": _tab_text_of(result),
         "melody": [{"midi": n.midi, "start": n.start, "duration": n.duration,
-                    "measure": n.measure} for n in result.melody],
+                    "measure": n.measure} for n in melody],
         "bends": [asdict(b) for b in result.bends],
         "substitutions": [asdict(s) for s in result.substitutions],
         "decompositions": [asdict(d) for d in result.decompositions],
@@ -243,37 +269,123 @@ async def api_samples():
 
 # --- OMR: image/PDF -> MusicXML (staff) -> jianpu -------------------------
 
-def _omr_payload(musicxml: bytes, report, chosen_voice: int | None,
-                 include_accompaniment: bool, tempo: int) -> dict:
-    """Build the OMR response: staff MusicXML + jianpu IR + SVG.
+def _pick_voice(score, chosen_voice: int | None) -> int:
+    """Select the melody voice consistently for melody + jianpu + MIDI.
 
-    Honours the degradation contract: if jianpu conversion fails we still return
-    the recognised staff notation (MusicXML) and set ``jianpu`` to None so the UI
-    can say "已识别为钢琴谱（未能生成简谱）".
+    A user-chosen index wins; otherwise pick the voice with the most notes (the
+    main line). This avoids extract_melody's "highest mean pitch" heuristic
+    grabbing a tiny high-pitch voice on OMR output and desyncing the jianpu.
     """
-    score = parse_input(musicxml, "musicxml")
-    melody, decomps = extract_melody(score, chosen_voice, include_accompaniment)
+    if chosen_voice is not None and chosen_voice >= 0:
+        return min(chosen_voice, len(score.voices) - 1)
+    return max(range(len(score.voices)),
+               key=lambda i: len(score.voices[i].notes))
+
+
+def _transpose_score(score, semitones: int):
+    """Return a copy of ``score`` with every pitch and the key shifted.
+
+    Movable-do jianpu keeps degree numbers under transposition (1 = tonic), but
+    the key label, sounding pitches (note names) and any octave-dots that cross a
+    boundary all update. This is the "调就是相加减" operation.
+    """
+    if not semitones:
+        return score
+    from dataclasses import replace as _replace
+
+    new_score = _replace(score, fifths=transposed_key(score.fifths, semitones),
+                         voices=[])
+    for v in score.voices:
+        notes = [_replace(n, midi=n.midi + semitones) for n in v.notes]
+        new_score.voices.append(_replace(v, notes=notes))
+    return new_score
+
+
+def _align_text_rows(events, tabs: list[str]) -> tuple[list[str], list[str], list[int]]:
+    """(number tokens, readable tab tokens, measures) aligned 1:1 over events.
+
+    Rests in the jianpu IR get a '0' placeholder in the tab row so the two text
+    lines stay column-aligned (the harmonica line never plays during a rest).
+    The rest decision comes from the event itself — token strings may carry an
+    accidental or octave wrap and must not be pattern-matched.
+    """
+    numbers: list[str] = []
+    tab_row: list[str] = []
+    measures: list[int] = []
+    consumed = 0
+    for e in events:
+        if e.is_hold:
+            continue
+        numbers.append(event_token(e))
+        measures.append(e.measure)
+        if e.is_rest:
+            tab_row.append("0")
+            continue
+        tab_row.append(tabs[consumed] if consumed < len(tabs) else "?")
+        consumed += 1
+    return numbers, tab_row, measures
+
+
+def _score_payload(score, vi: int, tempo: int, semitones: int = 0,
+                   include_accompaniment: bool = False, *,
+                   backend: str = "chromatic", bend_level: str = "L2",
+                   overblow: bool = False,
+                   tonic_ref_base: int | None = None) -> dict:
+    """Score -> jianpu + note names + melody + 口琴指法 text (the OMR payload).
+
+    The harmonica mapping (default 12-hole C chromatic = 基准琴) and the jianpu
+    IR are both display layers over the same melody; either may degrade alone
+    without failing the request (see the degradation contract in AGENTS.md).
+    """
+    t = _transpose_score(score, semitones)
+    melody = t.voices[vi].notes
+    _, decomps = extract_melody(t, vi, include_accompaniment)
     payload = {
-        "engine": report.result.engine if report.result else "",
-        "engine_version": report.result.engine_version if report.result else "",
-        "attempted": report.attempted,
-        "omr_errors": report.errors,
-        "musicxml": musicxml.decode("utf-8", "replace"),
-        "voice_count": len(score.voices),
-        "key_label": _key_label_of(score),
-        "tonic_pc": tonic_pc(score.fifths, score.mode),
-        "meter": score.meter,
-        "warnings": list(score.warnings),
-        "note_names": [n.midi for n in melody],
+        "key_label": _key_label_of(t),
+        "tonic_pc": tonic_pc(t.fifths, t.mode),
+        "meter": t.meter,
+        "semitones": semitones,
+        "note_names": [note_name(n.midi) for n in melody],
         "melody": [{"midi": n.midi, "start": n.start, "duration": n.duration,
                     "measure": n.measure} for n in melody],
         "decompositions": [{"action": d.action, "measure": d.measure}
                            for d in decomps],
         "jianpu": None,
         "jianpu_svg": None,
+        "tab_text": "",
+        "tabs": [],
+        "readable_tabs": [],
+        "positions": [],
+        "bends": [],
+        "substitutions": [],
+        "backend": backend,
+        "harp_note": "",
+        "warnings": [],
     }
+    conv = None
     try:
-        js = jianpu_from_score(score, chosen_voice or 0, tempo=tempo)
+        # The mapping stays on the melody line only (include_accompaniment=False):
+        # the jianpu row is voice-only, and the tab row must stay column-aligned
+        # with it. The request's accompaniment flag still drives extract_melody
+        # above (decomposition notes).
+        conv = convert_score(t, Options(
+            backend=backend, bend_level=bend_level, overblow=overblow,
+            chosen_voice=vi, include_accompaniment=False))
+        payload["tabs"] = conv.tabs
+        payload["readable_tabs"] = [readable_tab(tab) for tab in conv.tabs]
+        payload["positions"] = [tab_parts(tab) for tab in conv.tabs]
+        payload["bends"] = [asdict(b) for b in conv.bends]
+        payload["substitutions"] = [asdict(s) for s in conv.substitutions]
+        payload["harp_note"] = conv.harp_note
+        payload["warnings"] += conv.warnings
+    except Exception as exc:  # tab mapping is a display layer — keep going
+        payload["warnings"].append(f"口琴指法生成失败：{exc}")
+
+    try:
+        # tonic_ref_base is the MIDI of a plain degree-1 in the C-aligned band
+        # used by engine.numbertab (72 = C5): text row, jianpu rendering and the
+        # 数字谱 parser are then exact inverses for every key.
+        js = jianpu_from_score(t, vi, tempo=tempo, tonic_ref_midi=tonic_ref_base)
         payload["jianpu"] = {
             "title": js.title, "key_label": js.key_label, "meter": js.meter,
             "tempo": js.tempo,
@@ -281,8 +393,75 @@ def _omr_payload(musicxml: bytes, report, chosen_voice: int | None,
             "warnings": js.warnings,
         }
         payload["jianpu_svg"] = jianpu_to_svg(js)
+        if conv is not None:
+            numbers, tab_row, measures = _align_text_rows(js.events, payload["readable_tabs"])
+            payload["tab_text"] = format_tab_block(
+                numbers=numbers, tabs=tab_row,
+                number_measures=measures, tab_measures=measures,
+                key_label=payload["key_label"], harp_note=payload["harp_note"],
+                meta=f"{t.meter} · ♩={tempo}", kind=backend)
     except Exception as exc:  # degrade to staff-only, never fail the request
         payload["warnings"].append(f"简谱生成失败，已退化为钢琴谱：{exc}")
+    return payload
+
+
+def _omr_payload(musicxml: bytes, report, chosen_voice: int | None,
+                 include_accompaniment: bool, tempo: int,
+                 semitones: int = 0, *, backend: str = "chromatic",
+                 bend_level: str = "L2", overblow: bool = False) -> dict:
+    """Build the staff-notation OMR response: MusicXML + jianpu IR + SVG + text tab.
+
+    Honours the degradation contract: if jianpu conversion fails we still return
+    the recognised staff notation (MusicXML) and set ``jianpu`` to None so the UI
+    can say "已退化为钢琴谱（未能生成简谱）".
+    """
+    score = parse_input(musicxml, "musicxml")
+    vi = _pick_voice(score, chosen_voice)
+    payload = _score_payload(score, vi, tempo, semitones, include_accompaniment,
+                             backend=backend, bend_level=bend_level,
+                             overblow=overblow, tonic_ref_base=72)
+    jianpu_warnings = payload.get("warnings", [])
+    payload.update({
+        "engine": report.result.engine if report else "",
+        "engine_version": report.result.engine_version if report else "",
+        "attempted": report.attempted if report else [],
+        "omr_errors": report.errors if report else [],
+        "musicxml": musicxml.decode("utf-8", "replace"),
+        "notation": "staff",
+        "text": "",
+        "voice_count": len(score.voices),
+        "chosen_voice": vi,
+        "warnings": list(score.warnings) + jianpu_warnings,
+    })
+    return payload
+
+
+def _jianpu_payload(result, tempo: int, *, backend: str = "chromatic",
+                    bend_level: str = "L2", overblow: bool = False) -> dict:
+    """Build the 数字谱-image OMR response from the recognised text.
+
+    The text is re-parsed into a Score, re-rendered (octave reference matches the
+    数字谱 convention so text and SVG agree) and mapped to 口琴指法 like any
+    other score.
+    """
+    score = parse_number_text(result.text)
+    vi = 0
+    payload = _score_payload(
+        score, vi, tempo, 0, False, backend=backend, bend_level=bend_level,
+        overblow=overblow, tonic_ref_base=72)
+    payload.update({
+        "engine": result.engine,
+        "engine_version": result.engine_version,
+        "attempted": [result.engine],
+        "omr_errors": [],
+        "musicxml": "",
+        "notation": "jianpu",
+        "text": result.text,
+        "voice_count": len(score.voices),
+        "chosen_voice": vi,
+        "warnings": list(score.warnings) + list(result.warnings)
+                    + payload.get("warnings", []),
+    })
     return payload
 
 
@@ -300,31 +479,115 @@ async def api_omr_engines():
 async def api_omr(
         file: UploadFile = File(...),
         engine: str | None = Form(None),
+        notation: str = Form("staff"),
         chosen_voice: int | None = Form(None),
         include_accompaniment: bool = Form(False),
-        tempo: int = Form(90)):
+        tempo: int = Form(90),
+        backend: str = Form("chromatic"),
+        bend_level: str = Form("L2"),
+        overblow: bool = Form(False)):
+    if backend not in _BACKENDS:
+        raise HTTPException(status_code=400, detail={
+            "code": "ERR_FORMAT", "message": f"未知后端：{backend}", "detail": ""})
+    if notation not in ("staff", "jianpu"):
+        raise HTTPException(status_code=400, detail={
+            "code": "ERR_FORMAT", "message": f"未知记谱类型：{notation}", "detail": ""})
     data = await file.read()
-    report = omr_recognize(data, filename=file.filename or "",
-                           engine=engine or None)
+    pinned = engine or ("jianpu" if notation == "jianpu" else None)
+    report = omr_recognize(data, filename=file.filename or "", engine=pinned)
     if not report.ok:
+        jianpu_mode = notation == "jianpu" or (engine == "jianpu")
         raise HTTPException(status_code=422, detail={
             "code": "ERR_OMR",
-            "message": "乐谱识别失败：未能从图片提取出 MusicXML",
+            "message": ("简谱识别失败：未能从图片提取出数字谱文本" if jianpu_mode
+                        else "乐谱识别失败：未能从图片提取出 MusicXML"),
             "detail": "; ".join(report.errors) or "all engines failed"})
+    if report.result.notation == "jianpu" or report.result.text:
+        payload = _jianpu_payload(report.result, tempo, backend=backend,
+                                  bend_level=bend_level, overblow=overblow)
+        if chosen_voice is not None and chosen_voice >= 0:
+            payload["warnings"].append("简谱识别为单声部，已忽略所选声部")
+        if include_accompaniment:
+            payload["warnings"].append("简谱识别为单声部，已忽略「加入伴奏声部」")
+        return payload
     payload = _omr_payload(report.result.musicxml, report, chosen_voice,
-                           include_accompaniment, tempo)
+                           include_accompaniment, tempo,
+                           backend=backend, bend_level=bend_level,
+                           overblow=overblow)
+    if notation == "jianpu":
+        payload["warnings"].append(
+            f"引擎 {report.result.engine} 只识别五线谱，已按五线谱处理（记谱类型：简谱 未生效）")
     return payload
 
 
+class OmrTransposeRequest(BaseModel):
+    musicxml: str = ""
+    text: str = ""
+    semitones: int = 0
+    chosen_voice: int | None = None
+    tempo: int = 90
+    include_accompaniment: bool = False
+    backend: str = "chromatic"
+    bend_level: str = "L2"
+    overblow: bool = False
+
+
+@app.post("/api/omr/transpose")
+async def api_omr_transpose(payload: OmrTransposeRequest):
+    """Fast re-render at a different key — no OMR re-run.
+
+    Takes the already-recognised MusicXML (staff mode) or 数字谱 text (jianpu
+    mode) and a semitone offset, returns the transposed key label / note names /
+    jianpu / 口琴指法 text so the UI can show the change.
+    """
+    if payload.text:
+        score = parse_number_text(payload.text)
+        vi = 0
+        out = _score_payload(score, vi, payload.tempo, payload.semitones,
+                             payload.include_accompaniment,
+                             backend=payload.backend,
+                             bend_level=payload.bend_level,
+                             overblow=payload.overblow, tonic_ref_base=72)
+        out["voice_count"] = len(score.voices)
+        out["chosen_voice"] = vi
+        out["warnings"] = list(score.warnings) + out.get("warnings", [])
+        return out
+    if not payload.musicxml:
+        raise HTTPException(status_code=400, detail={
+            "code": "ERR_FORMAT",
+            "message": "需要 musicxml（五线谱）或 text（数字谱）之一", "detail": ""})
+    score = parse_input(payload.musicxml.encode("utf-8"), "musicxml")
+    vi = _pick_voice(score, payload.chosen_voice)
+    out = _score_payload(score, vi, payload.tempo, payload.semitones,
+                         payload.include_accompaniment,
+                         backend=payload.backend, bend_level=payload.bend_level,
+                         overblow=payload.overblow, tonic_ref_base=72)
+    out["voice_count"] = len(score.voices)
+    out["chosen_voice"] = vi
+    return out
+
+
 class OmrMidiRequest(BaseModel):
-    musicxml: str
+    musicxml: str = ""
+    text: str = ""
+    chosen_voice: int | None = None
+    semitones: int = 0
 
 
 @app.post("/api/omr/midi")
 async def api_omr_midi(payload: OmrMidiRequest):
-    score = parse_input(payload.musicxml.encode("utf-8"), "musicxml")
-    melody, _ = extract_melody(score, None, False)
-    return Response(export_midi(melody, fifths=score.fifths),
+    if payload.text:
+        score = parse_number_text(payload.text)
+        vi = 0
+    elif payload.musicxml:
+        score = parse_input(payload.musicxml.encode("utf-8"), "musicxml")
+        vi = _pick_voice(score, payload.chosen_voice)
+    else:
+        raise HTTPException(status_code=400, detail={
+            "code": "ERR_FORMAT",
+            "message": "需要 musicxml（五线谱）或 text（数字谱）之一", "detail": ""})
+    t = _transpose_score(score, payload.semitones)
+    return Response(export_midi(t.voices[vi].notes, fifths=t.fifths),
                     media_type="audio/midi",
                     headers={"Content-Disposition": "attachment; filename=score.mid"})
 
@@ -332,6 +595,14 @@ async def api_omr_midi(payload: OmrMidiRequest):
 _examples_static = ROOT / "examples"
 if _examples_static.is_dir():
     app.mount("/examples", StaticFiles(directory=str(_examples_static)), name="examples")
+
+# Real harmonica sample sets used by the frontend preview player
+# (see references/harmonica/*/manifest.json and tools/gen_sample_index.py).
+_samples_root = ROOT / "references" / "harmonica"
+for _set in ("chromatic_C", "tremolo_C", "diatonic_C", "gm_C"):
+    _d = _samples_root / _set
+    if _d.is_dir():
+        app.mount(f"/samples/{_set}", StaticFiles(directory=str(_d)), name=f"samples-{_set}")
 
 _dist = ROOT / "frontend" / "dist"
 if _dist.is_dir():

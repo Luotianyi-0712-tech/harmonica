@@ -21,6 +21,14 @@ FIFTHS_TO_PC = {v: k for k, v in PC_TO_FIFTHS.items()}
 KEY_NAMES = {-7: "Cb", -6: "Gb", -5: "Db", -4: "Ab", -3: "Eb", -2: "Bb", -1: "F",
              0: "C", 1: "G", 2: "D", 3: "A", 4: "E", 5: "B", 6: "F#", 7: "C#"}
 
+# Single movable-do spelling table shared by 数字谱 producers (`engine.numbertab`,
+# `engine.jianpu.ir`): rel pitch class (midi - tonic) % 12 -> degree text.
+# Flat spellings for the lowered degrees of flat keys, '#' for the raised 4.
+DEGREE_ACC = {
+    0: "1", 1: "b2", 2: "2", 3: "b3", 4: "3", 5: "4",
+    6: "#4", 7: "5", 8: "b6", 9: "6", 10: "b7", 11: "7",
+}
+
 
 def pc_name(midi: int) -> str:
     return _PC[midi % 12]

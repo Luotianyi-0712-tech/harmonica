@@ -7,16 +7,19 @@ There is no ``-o`` flag; output is always ``<stem>.musicxml`` beside the input.
 First run downloads ONNX weights automatically (``homr --init`` pre-fetches).
 We shell out so the ONNX runtime stays out of the web process. The command is
 overridable via ``HOMR_CMD``.
+
+Command resolution (PATH -> venv sibling -> ``-m homr.main``) handles servers
+where the app runs in a venv whose ``bin`` is not on ``PATH``.
 """
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 import tempfile
 from pathlib import Path
 
-from .base import OMREngine, OMREngineUnavailable, OMRRecognitionError, OMRResult
+from .base import (OMREngine, OMREngineUnavailable, OMRRecognitionError,
+                   OMRResult, tool_available, tool_command)
 
 
 def _looks_like_musicxml(data: bytes) -> bool:
@@ -29,17 +32,17 @@ class HomrEngine(OMREngine):
     media = "any"
 
     def __init__(self, command: str | None = None):
-        self.command = command or os.environ.get("HOMR_CMD") or "homr"
+        self.command = command or os.environ.get("HOMR_CMD")
+
+    def _cmd(self) -> list[str]:
+        if self.command:
+            return self.command.split()
+        return tool_command("homr", "homr.main")
 
     def available(self) -> bool:
-        exe = self.command.split()[0]
-        if shutil.which(exe):
-            return True
-        try:  # fall back to an importable homr (python -m homr)
-            import homr  # noqa: F401
-            return True
-        except Exception:
-            return False
+        if self.command:
+            return tool_available(self.command.split()[0], "homr.main", "homr")
+        return tool_available("homr", "homr.main", "homr")
 
     def recognize(self, data: bytes, *, filename: str = "",
                   hint: str = "") -> OMRResult:
@@ -50,11 +53,7 @@ class HomrEngine(OMREngine):
             src = Path(td) / f"input{suffix}"
             src.write_bytes(data)
             out = src.with_suffix(".musicxml")   # homr writes next to the input
-            exe = self.command.split()[0]
-            if shutil.which(exe):
-                cmd = [*self.command.split(), str(src)]
-            else:  # importable but no console script
-                cmd = ["python", "-m", "homr", str(src)]
+            cmd = [*self._cmd(), str(src)]
             try:
                 proc = subprocess.run(cmd, capture_output=True, timeout=900,
                                       cwd=td)
