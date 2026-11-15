@@ -98,6 +98,16 @@ def api_piece(piece_id: str):
         return {"schema": SCHEMA, "piece": piece, "files": files}
 
 
+def _http_header(value: str) -> str:
+    """HTTP headers are latin-1 only; percent-encode non-ASCII (e.g. 中文许可)."""
+    value = str(value or "")
+    try:
+        value.encode("latin-1")
+        return value
+    except UnicodeEncodeError:
+        return quote(value, safe="")
+
+
 @router.get("/pieces/{piece_id}/file")
 def api_file(piece_id: str):
     """A-tier only. B-tier ids (or B rows) get ``403 ERR_LIBRARY_TIER``."""
@@ -133,9 +143,10 @@ def api_file(piece_id: str):
                 "Content-Disposition":
                     f"attachment; filename*=UTF-8''{quote(name)}.mid",
                 "X-Library-Tier": "A",
-                "X-Library-License": piece["license"] or "",
-                "X-Library-Source": piece["source_url"] or PROVIDERS.get(
-                    piece["provider"] or "", PROVIDERS["pdmx"]).homepage,
+                "X-Library-License": _http_header(piece["license"] or ""),
+                "X-Library-Source": _http_header(
+                    piece["source_url"] or PROVIDERS.get(
+                        piece["provider"] or "", PROVIDERS["pdmx"]).homepage),
                 "Cache-Control": "public, max-age=86400",
             })
 

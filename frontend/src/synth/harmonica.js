@@ -54,20 +54,38 @@ function getNoise(ctx) {
   return noiseBuffer
 }
 
-/** Schedule a single note on an AudioContext (browser only). */
+const RELEASE_SEC = 0.03
+
+/** Schedule a single note on an AudioContext (browser only).
+ *
+ * `evt.at` is an absolute AudioContext timestamp. Sample playback schedules
+ * against the same clock, so both paths must pass it in and never add the
+ * current time themselves. When `at` is omitted (e.g. one-note preview) the
+ * legacy `currentTime + startSec` behaviour is kept.
+ *
+ * Every note gets a ~30ms gain release before it stops to avoid the click that
+ * a hard `stop()` at the note boundary would produce.
+ */
 export function scheduleNote(ctx, evt) {
   const v = VARIANTS[evt.variant] || VARIANTS.chromatic
-  const t0 = ctx.currentTime + evt.startSec
+  const durSec = Math.max(0.05, Number(evt.durSec) || 0.2)
+  const t0 = Number.isFinite(Number(evt.at)) ? Number(evt.at) : ctx.currentTime + (Number(evt.startSec) || 0)
+  const release = Math.min(RELEASE_SEC, durSec * 0.25)
+  const body = Math.max(0.01, durSec - release)
   const osc = ctx.createOscillator()
   osc.type = v.wave
   osc.frequency.value = midiToFreq(evt.midi)
   const gain = ctx.createGain()
-  const env = envelopePoints(evt.durSec, evt.variant)
-  env.forEach(([t, g]) => gain.gain.setValueAtTime(g, t0 + t))
+  const points = envelopePoints(body, evt.variant).filter(([t]) => t < body)
+  points.forEach(([t, g]) => gain.gain.setValueAtTime(g, t0 + t))
+  const lastGain = points.length ? points[points.length - 1][1] : v.sustainLevel * 0.8
+  gain.gain.setValueAtTime(lastGain, t0 + body)
+  gain.gain.linearRampToValueAtTime(0.0001, t0 + durSec)
   const filter = ctx.createBiquadFilter()
   filter.type = 'lowpass'
   filter.frequency.value = v.lowpass
   osc.connect(filter).connect(gain).connect(ctx.destination)
+  const stopAt = t0 + durSec
   if (v.vibratoHz > 0) {
     const lfo = ctx.createOscillator()
     lfo.frequency.value = v.vibratoHz
@@ -75,22 +93,24 @@ export function scheduleNote(ctx, evt) {
     lfoGain.gain.value = 3
     lfo.connect(lfoGain).connect(osc.frequency)
     lfo.start(t0)
-    lfo.stop(t0 + evt.durSec + 0.1)
+    lfo.stop(stopAt + 0.02)
   }
   if (v.noise > 0) {
     const src = ctx.createBufferSource()
     src.buffer = getNoise(ctx)
     const nGain = ctx.createGain()
-    nGain.gain.value = v.noise
+    nGain.gain.setValueAtTime(v.noise, t0)
+    nGain.gain.setValueAtTime(v.noise, t0 + body)
+    nGain.gain.linearRampToValueAtTime(0.0001, stopAt)
     const nFilter = ctx.createBiquadFilter()
     nFilter.type = 'bandpass'
     nFilter.frequency.value = midiToFreq(evt.midi) * 2
     src.connect(nFilter).connect(nGain).connect(ctx.destination)
     src.start(t0)
-    src.stop(t0 + evt.durSec)
+    src.stop(stopAt)
   }
   osc.start(t0)
-  osc.stop(t0 + evt.durSec + 0.1)
+  osc.stop(stopAt + 0.02)
 }
 
 /** Metronome click at the given time. */

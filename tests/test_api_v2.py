@@ -39,6 +39,24 @@ def test_import_musicxml_v2_shape():
     assert body["tabs"] and body["number_tokens"] and body["note_names"]
 
 
+def test_events_carry_start_aligned_with_melody():
+    """Playback regression: every event must expose its score start in beats.
+
+    Before the fix `events` omitted `start`, so the frontend fell back to 0 and
+    scheduled every note at the same instant (audible hum instead of melody).
+    """
+    body = _import_twinkle()
+    events = body["events"]
+    melody = body["melody"]
+    assert len(events) == len(melody) == 14
+    assert all("start" in ev for ev in events)
+    starts = [ev["start"] for ev in events]
+    assert starts == [m["start"] for m in melody]
+    # twinkle.musicxml is 1 beat per note: first five notes at 0..4 beats.
+    assert starts[:5] == [0.0, 1.0, 2.0, 3.0, 4.0]
+    assert all(b > a for a, b in zip(starts, starts[1:]))
+
+
 def test_render_target_switch():
     body = _import_twinkle()
     score = body["score"]

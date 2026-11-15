@@ -255,6 +255,7 @@ def build_result(score: Score, options: Options | None = None, *,
         events.append({
             "index": i, "event_id": n.id or f"e{i}", "kind": "note",
             "midi": n.midi, "degree": degree, "acc": acc, "oct": octv,
+            "start": n.start,
             "beats": n.duration, "underlines": 0, "dashes": 0, "dots": 0,
             "tie": bool(n.tie_to_next), "tab": conv.tabs[i],
             "baseline_tab": CHROMATIC_POSITIONS.get(n.midi),

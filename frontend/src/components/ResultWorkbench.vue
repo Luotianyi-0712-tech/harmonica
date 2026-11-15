@@ -10,7 +10,7 @@ import ErrorCard from './ErrorCard.vue'
 import EmptyState from './EmptyState.vue'
 import Skeleton from './Skeleton.vue'
 import { BACKEND_LABELS } from '../constants.js'
-import { usePlayer } from '../composables/usePlayer.js'
+import { resolvePlaybackSource, usePlayer } from '../composables/usePlayer.js'
 
 const props = defineProps({
   session: { type: Object, required: true },
@@ -35,6 +35,9 @@ const copied = ref('')
 const textOpen = ref(false)
 const KIND_LABELS = { midi: 'MIDI', musicxml: 'MusicXML', abc: 'ABC', library: '曲库', image: '图片', audio: '音频', text: '文本', file: '文件', mock: '演示' }
 const variant = computed(() => result.value?.target?.backend || 'chromatic')
+// Real payloads now carry `events[].start`; legacy/partial payloads fall back
+// to `melody` so playback never silently collapses onto t=0 again.
+const playbackEvents = computed(() => resolvePlaybackSource(result.value?.events, result.value?.melody))
 const currentIndex = computed(() => player.currentIndex.value)
 const targetLabel = computed(() => {
   const target = result.value?.target
@@ -147,7 +150,8 @@ function onExportError(payload) {
       </div>
 
       <div class="wb-toolbar">
-        <PlaybackBar :player="player" :events="result.events" :tempo="result.score?.tempo || 96"
+        <PlaybackBar :player="player" :events="playbackEvents" :melody="result.melody"
+                     :tempo="result.score?.tempo || 96"
                      :variant="variant" :disabled="status === 'loading'" @error="emit('error', $event)" />
         <div class="view-toggle" role="tablist" aria-label="谱面视图">
           <button type="button" role="tab" :aria-selected="view === 'score'"

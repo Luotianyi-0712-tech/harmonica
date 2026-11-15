@@ -1,9 +1,11 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { resolvePlaybackSource } from '../composables/usePlayer.js'
 
 const props = defineProps({
   player: { type: Object, required: true },
   events: { type: Array, default: () => [] },
+  melody: { type: Array, default: () => [] },
   tempo: { type: Number, default: 96 },
   variant: { type: String, default: 'chromatic' },
   disabled: { type: Boolean, default: false },
@@ -14,6 +16,9 @@ const bpm = ref(props.tempo || 96)
 watch(() => props.tempo, (value) => {
   if (value) bpm.value = value
 })
+
+// Legacy results may ship `events` without `start`; play the melody instead.
+const sourceEvents = computed(() => resolvePlaybackSource(props.events, props.melody))
 
 const playing = computed(() => props.player.playing.value)
 const samplerLabel = computed(() => {
@@ -32,7 +37,7 @@ async function togglePlay() {
   }
   try {
     props.player.setTempo(bpm.value)
-    await props.player.playSequence(props.events, {
+    await props.player.playSequence(sourceEvents.value, {
       tempo: bpm.value, variant: props.variant,
     })
   } catch (err) {

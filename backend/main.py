@@ -72,10 +72,12 @@ async def _validation_error_handler(request, exc: RequestValidationError):
 from backend.errors import install_error_handlers  # noqa: E402
 from backend.routers.v2 import router as v2_router  # noqa: E402
 from backend.routers.library import router as library_router  # noqa: E402
+from backend.routers.score_sites import router as score_sites_router  # noqa: E402
 
 install_error_handlers(app)
 app.include_router(v2_router)
 app.include_router(library_router)
+app.include_router(score_sites_router)
 
 
 def _opts(backend: str, bend_level: str, overblow: bool, harp_key_midi: int | None,
@@ -621,11 +623,16 @@ if _examples_static.is_dir():
 
 # Real harmonica sample sets used by the frontend preview player
 # (see references/harmonica/*/manifest.json and tools/gen_sample_index.py).
+# Mount every set directory with a manifest so adding a new recording set does
+# not require editing this list (chromatic_real was added in the audio-quality
+# pass).
 _samples_root = ROOT / "references" / "harmonica"
-for _set in ("chromatic_C", "tremolo_C", "diatonic_C", "gm_C"):
-    _d = _samples_root / _set
-    if _d.is_dir():
-        app.mount(f"/samples/{_set}", StaticFiles(directory=str(_d)), name=f"samples-{_set}")
+if _samples_root.is_dir():
+    for _d in sorted(_samples_root.iterdir()):
+        if not _d.is_dir() or not (_d / "manifest.json").is_file():
+            continue
+        app.mount(f"/samples/{_d.name}", StaticFiles(directory=str(_d)),
+                  name=f"samples-{_d.name}")
 
 _dist = ROOT / "frontend" / "dist"
 if _dist.is_dir():

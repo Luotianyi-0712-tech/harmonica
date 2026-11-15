@@ -46,6 +46,20 @@ PROVIDERS: dict[str, Provider] = {
         homepage="http://openhymnal.org/",
         note="约 300 首公版圣诗，随包离线可用",
     ),
+    "local-midi": Provider(
+        id="local-midi", name="本地购买 MIDI", tier="A",
+        license="本地购买·仅自用",
+        attribution="用户购买的 MIDI 合集 · 仅本站自用，不对外分发",
+        homepage="",
+        note="约 4 万首本地购买的 MIDI（中文流行/港台/游戏/铃声/古典等），离线入库",
+    ),
+    "pop909": Provider(
+        id="pop909", name="POP909", tier="A",
+        license="MIT（代码仓库许可；数据集用于研究）",
+        attribution="POP909: A Pop-song Dataset for Music Arrangement Generation (ISMIR 2020)",
+        homepage="https://github.com/qingweisong/POP909-Dataset",
+        note="909 首中文流行歌，含 MELODY/BRIDGE/PIANO 轨与歌名/歌手元数据；GitHub 直接下载",
+    ),
     "musescore": Provider(
         id="musescore", name="MuseScore.com", tier="B",
         license="按曲目（用户上传）", attribution="MuseScore.com",
@@ -107,7 +121,8 @@ def provider_info(provider_id: str, *, counts: dict | None = None) -> dict:
 
 
 def providers(*, counts: dict | None = None) -> list[dict]:
-    order = ["pdmx", "mutopia", "open_hymnal", "musescore", "imslp", "bitmidi", "cpdl"]
+    order = ["pdmx", "local-midi", "pop909", "mutopia", "open_hymnal",
+             "musescore", "imslp", "bitmidi", "cpdl"]
     return [provider_info(pid, counts=counts) for pid in order]
 
 
