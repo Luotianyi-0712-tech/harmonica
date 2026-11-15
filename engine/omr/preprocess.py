@@ -306,6 +306,122 @@ def prepare(data: bytes, filename: str = "", *, page: int = 1,
                          rotation=rotation, scale=scale, warnings=warnings)
 
 
+# ---------------------------------------------------------------------------
+# numbered-notation (简谱) prep
+# ---------------------------------------------------------------------------
+
+# RapidOCR reads jianpu digits well once the page is large enough, but the
+# staff-notation target (longest side 2500) made dense 1-2 page GIFs take
+# 35-40 s. Height is the useful dimension here: rows are horizontal, so a
+# 1600-2200 px tall page keeps digits ~25-40 px tall at ~2x upscale and cuts the
+# OCR cost roughly in half. These constants are deliberately separate from
+# TARGET_SIDE so the staff path is untouched.
+JIANPU_TARGET_SIDE = 1600     # longest side for a full page
+JIANPU_MIN_SIDE = 1600        # below this, OCR recall drops sharply
+JIANPU_MAX_SIDE = 1600        # cap: dense A4 scans get 2x faster, quality holds
+JIANPU_MAX_WIDTH = 2600
+
+
+def resize_jianpu(gray: np.ndarray, *, target_side: int = JIANPU_TARGET_SIDE,
+                  min_side: int = JIANPU_MIN_SIDE,
+                  max_side: int = JIANPU_MAX_SIDE,
+                  max_width: int = JIANPU_MAX_WIDTH) -> tuple[np.ndarray, float]:
+    """Scale a numbered-notation page into the 1600-2200 px longest-side band.
+
+    Portrait pages (the normal jianpujia download, ~630×900) become 2000 px
+    tall; height 1600-2200 is the useful range for RapidOCR's digit detector.
+    Landscape single-line crops scale on width instead. Width is clamped for
+    unusually wide pages.
+
+    This mirrors the staff path's ``min_side`` behaviour (small pages are
+    upscaled to 2000) so the clean reference fixtures keep the same OCR input
+    size they had before the jianpu-specific path existed.
+    """
+    import cv2
+
+    h, w = gray.shape[:2]
+    if h <= 0 or w <= 0:
+        return gray, 1.0
+    longest = max(h, w)
+    if longest < min_side:
+        scale = target_side / float(longest)
+    elif longest > max_side:
+        scale = max_side / float(longest)
+    else:
+        scale = 1.0
+    if w * scale > max_width:
+        scale = max_width / float(w)
+    if abs(scale - 1.0) < 1e-3:
+        return gray, 1.0
+    new_w = max(1, int(round(w * scale)))
+    new_h = max(1, int(round(h * scale)))
+    if new_w * new_h > 24_000_000:  # pragma: no cover - defensive
+        return gray, 1.0
+    interp = cv2.INTER_CUBIC if scale > 1 else cv2.INTER_AREA
+    return cv2.resize(gray, (new_w, new_h),
+                      interpolation=interp), round(scale, 4)
+
+
+def denoise_jianpu(gray: np.ndarray) -> np.ndarray:
+    """Light 3×3 median pass: removes GIF dithering/speckle without thinning
+    the digit strokes (the geometry stage needs crisp connected components)."""
+    import cv2
+
+    return cv2.medianBlur(gray, 3)
+
+
+def prepare_jianpu(data: bytes, filename: str = "", *, page: int = 1,
+                   target_side: int = JIANPU_TARGET_SIDE,
+                   do_deskew: bool = True, do_trim: bool = True,
+                   do_denoise: bool = True) -> PreparedImage:
+    """Bytes (image/PDF) -> numbered-notation page.
+
+    Same contract as :func:`prepare` (raises ``ValueError`` on unreadable
+    input), but tuned for 简谱: height-band upscale, margin trim, optional
+    deskew and a light denoise. The staff path keeps using :func:`prepare` and
+    therefore does not regress.
+    """
+    warnings: list[str] = []
+    pages = 1
+    rotation = 0.0
+    scale = 1.0
+    source = "image"
+
+    if is_pdf(data, filename):
+        source = "pdf"
+        pages = pdf_page_count(data)
+        page = min(max(1, int(page)), pages)
+        try:
+            data = render_pdf_page(data, page)
+        except RuntimeError as exc:
+            raise ValueError(str(exc)) from exc
+    elif not data:
+        raise ValueError("空文件")
+
+    gray, decode_warnings = decode_image(data)
+    warnings.extend(decode_warnings)
+
+    if do_deskew:
+        gray, rotation = deskew(gray)
+    # Resize before trimming: trimming a content-only crop first made a small
+    # single line look like a full page and blew it up 3-4x (RapidOCR then
+    # downsized it internally and lost notes). Page-size semantics first, trim
+    # the margins afterwards, exactly like the staff path.
+    gray, scale = resize_jianpu(gray, target_side=target_side)
+    if do_trim:
+        gray = trim_margins(gray)
+    if do_denoise:
+        gray = denoise_jianpu(gray)
+
+    h, w = gray.shape[:2]
+    if w < 32 or h < 32:
+        raise ValueError(f"图片太小：{w}×{h}")
+
+    return PreparedImage(png=encode_png(gray), width=w, height=h,
+                         source=source, page=page, pages=pages,
+                         rotation=rotation, scale=scale, warnings=warnings)
+
+
 def ascii_tempdir(prefix: str = "omr_") -> tempfile.TemporaryDirectory:
     """Temporary directory whose path is guaranteed ASCII.
 

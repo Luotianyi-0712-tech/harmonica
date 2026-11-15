@@ -91,9 +91,16 @@ def parse(data: bytes) -> Score:
 
         t = 0
         running: int | None = None
-        active: dict[tuple[int, int], list[int]] = {}
-        notes: list[tuple[int, float, float]] = []
+        active: dict[tuple[int, int], list[tuple[int, int]]] = {}
+        notes: list[tuple[int, float, float, int]] = []
         track_name = ""
+        # v3 voice metadata: instrument program, first sounding channel, and
+        # whether the track used the drum channel at all.
+        program: int | None = None
+        program_count = 0
+        program_channel: int | None = None
+        note_channels: set[int] = set()
+        drum_notes = 0
         i = 0
         while i < len(body):
             delta, i = _vlq(body, i)
@@ -128,10 +135,10 @@ def parse(data: bytes) -> Score:
                         key_fifths = struct.unpack("b", mdata[:1])[0]
                         key_mode = "minor" if len(mdata) > 1 and mdata[1] == 1 else "major"
                 elif mtype == 0x03 and not track_name:
-                    track_name = mdata.decode("utf-8", "replace").strip()
+                    track_name = mdata.decode("utf-8", "replace").replace("\x00", "").strip()
                 elif mtype == 0x04:
-                    # Program change is timbre, not a track name; v2 has no
-                    # Score field for it, so keep the normal ``track N`` fallback.
+                    # Instrument name is display text; Voice.name comes from the
+                    # track name, so keep the normal ``track N`` fallback.
                     pass
                 continue
 
@@ -161,39 +168,53 @@ def parse(data: bytes) -> Score:
                 vel = body[i + 1]
                 i += 2
                 if chan == 9:
+                    drum_notes += 1
                     continue
+                note_channels.add(chan)
                 key = (chan, note)
                 if etype == 0x90 and vel > 0:
-                    active.setdefault(key, []).append(t)
+                    active.setdefault(key, []).append((t, vel))
                 else:
                     starts = active.get(key)
                     if starts:
                         # Same-pitch overlap: FIFO pairs the earliest note-on
                         # with the earliest note-off (a repeated strike's
                         # note-off normally ends the oldest sounding note).
-                        st = starts.pop(0)
+                        st, on_vel = starts.pop(0)
                         if not starts:
                             active.pop(key, None)
-                        notes.append((note, st / ppq, max(1, t - st) / ppq))
+                        notes.append((note, st / ppq, max(1, t - st) / ppq, on_vel))
             elif etype in (0xC0, 0xD0):
                 _need(body, i, 1, "channel event")
+                if etype == 0xC0:
+                    program_count += 1
+                    if program is None:
+                        program = body[i]
+                        program_channel = chan
                 i += 1
             else:
                 _need(body, i, 2, "channel event")
                 i += 2
 
-        # Close hanging notes at the end of the track.
+        # Close hanging notes at the end of the track. Keep the note-on
+        # velocity so the melody picker can tell a lead line from a pad.
         for (chan, note), starts in active.items():
-            for st in starts:
-                notes.append((note, st / ppq, max(1, t - st) / ppq))
+            for st, on_vel in starts:
+                notes.append((note, st / ppq, max(1, t - st) / ppq, on_vel))
 
         if notes:
-            v = Voice(name=track_name or f"track {trk + 1}")
-            for midi, start, duration in sorted(notes, key=lambda n: (n[1], n[0])):
+            channel = min(note_channels) if note_channels else program_channel
+            v = Voice(name=track_name or f"track {trk + 1}",
+                      program=program,
+                      channel=channel,
+                      is_drum=bool(drum_notes) and not notes)
+            for midi, start, duration, vel in sorted(notes, key=lambda n: (n[1], n[0])):
                 v.notes.append(Note(midi=midi, start=start, duration=duration,
                                     voice_index=len(score.voices),
-                                    measure=0))
+                                    measure=0, velocity=vel))
             score.voices.append(v)
+            if program_count > 1:
+                score.warnings.append("MIDI 轨道含多个音色切换，暂用该轨首个音色")
 
     if not score.voices:
         raise EngineError(ERR_NO_VOICES, "file contains no notes")

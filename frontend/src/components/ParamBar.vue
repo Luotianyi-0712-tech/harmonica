@@ -1,4 +1,5 @@
 <script setup>
+import { computed } from 'vue'
 import { BACKENDS, KEYS, TRANSPOSE_OPTIONS } from '../constants.js'
 
 const props = defineProps({
@@ -6,6 +7,11 @@ const props = defineProps({
   compact: { type: Boolean, default: false },
   disabled: { type: Boolean, default: false },
   voices: { type: Array, default: () => [] },
+  // Optional ranked hints from the backend (`engine.melody.voice_hints`):
+  // [{ index, name, score, labels: ['percussion'|'bass'|'accompaniment'], auto }].
+  // Missing/partial hints fall back to a local approximation below, so the
+  // picker still works when the payload only carries names + notes.
+  voiceHints: { type: Array, default: () => [] },
 })
 const emit = defineEmits(['change'])
 
@@ -16,6 +22,85 @@ function set(key, value) {
 
 function onNumber(key, event) {
   set(key, Number(event.target.value) || 0)
+}
+
+// ---------------------------------------------------------------------------
+// Melody voice hints (mirror of engine/melody.py wording, kept tiny on purpose)
+// ---------------------------------------------------------------------------
+const PERCUSSION_RE = /mallet|percussion|glock|xyloph|vibraph|marimba|bell|chime|timpani|cymbal|triangle|钟琴|钢片琴|木琴|马林巴|颤音琴|打击/i
+const BASS_RE = /bass|tuba|contrabass|低音|贝斯|大号/i
+const ACCOMP_RE = /accomp|chord|pad|harmony|rhythm|伴奏|和弦|rhodes|sound 2|钢琴 2/i
+const MELODY_RE = /melody|vocal|voice|lead|solo|主旋律|旋律|人声/i
+const PERCUSSION_PROGRAMS = new Set([8, 9, 10, 11, 12, 13, 14, 15, 112, 113, 114, 115, 116, 117, 118, 119])
+const BASS_PROGRAMS = new Set([32, 33, 34, 35, 36, 37, 38, 39, 43, 58])
+const LABEL_TEXT = { percussion: '打击乐', bass: '低音', accompaniment: '伴奏' }
+
+function localStats(voice) {
+  const notes = (voice.notes || []).filter((n) => !n.is_rest)
+  if (!notes.length) return { notes: 0, mono: 0, mean: 0 }
+  const onsets = new Set(notes.map((n) => Math.round((n.start || 0) * 1000)))
+  const mean = notes.reduce((sum, n) => sum + (n.midi || 0), 0) / notes.length
+  return { notes: notes.length, mono: onsets.size / notes.length, mean }
+}
+
+function localScore(voice, stats) {
+  if (!stats.notes) return -Infinity
+  const name = voice.name || ''
+  let score = 2.5 * stats.mono + 0.035 * Math.min(stats.mean, 81) +
+    0.15 * Math.log1p(stats.notes)
+  if (stats.mono >= 0.6 && MELODY_RE.test(name)) score += 2.5
+  if (PERCUSSION_RE.test(name) || PERCUSSION_PROGRAMS.has(voice.program)) score -= 3
+  if (BASS_RE.test(name)) score -= 1.5
+  if (ACCOMP_RE.test(name)) score -= 1
+  return score
+}
+
+function localLabels(voice, stats) {
+  const name = voice.name || ''
+  const labels = []
+  if (PERCUSSION_RE.test(name) || PERCUSSION_PROGRAMS.has(voice.program)) labels.push('percussion')
+  if (BASS_RE.test(name) || BASS_PROGRAMS.has(voice.program) || (stats.notes && stats.mean < 52)) labels.push('bass')
+  if (!stats.notes || stats.mono < 0.6 || ACCOMP_RE.test(name)) labels.push('accompaniment')
+  return labels
+}
+
+const hintsByIndex = computed(() => {
+  const raw = props.voiceHints || []
+  const byIndex = new Map()
+  raw.forEach((hint, position) => {
+    if (!hint) return
+    const idx = Number.isInteger(hint.index) ? hint.index : position
+    byIndex.set(idx, hint)
+  })
+  return byIndex
+})
+
+// Voices in display order (best first). Values stay the original index so the
+// `chosen_voice` contract is untouched.
+const rankedVoices = computed(() => {
+  const hints = hintsByIndex.value
+  const rows = props.voices.map((voice, index) => {
+    const hint = hints.get(index) || {}
+    const stats = localStats(voice)
+    const labels = Array.isArray(hint.labels) && hint.labels.length
+      ? hint.labels
+      : localLabels(voice, stats)
+    const score = Number.isFinite(hint.score) ? hint.score : localScore(voice, stats)
+    return { index, name: voice.name || `声部 ${index + 1}`, labels, score, auto: hint.auto === true }
+  })
+  rows.sort((a, b) => (b.score - a.score) || (a.index - b.index))
+  if (rows.length && !rows.some((row) => row.auto)) rows[0].auto = true
+  return rows
+})
+
+function optionLabel(row) {
+  const tags = []
+  if (row.auto) tags.push('自动')
+  for (const label of row.labels) {
+    const text = LABEL_TEXT[label]
+    if (text && !tags.includes(text)) tags.push(text)
+  }
+  return tags.length ? `${row.name}（${tags.join('·')}）` : row.name
 }
 </script>
 
@@ -78,10 +163,12 @@ function onNumber(key, event) {
 
       <label v-if="voices.length > 1" class="field">
         <span>旋律声部</span>
-        <select :value="options.chosen_voice ?? -1" :disabled="disabled"
+        <select :value="options.chosen_voice ?? -1" data-testid="param-voice" :disabled="disabled"
                 @change="set('chosen_voice', Number($event.target.value))">
           <option :value="-1">自动（推荐）</option>
-          <option v-for="(v, i) in voices" :key="i" :value="i">{{ v.name || `声部 ${i + 1}` }}</option>
+          <option v-for="row in rankedVoices" :key="row.index" :value="row.index">
+            {{ optionLabel(row) }}
+          </option>
         </select>
       </label>
     </div>

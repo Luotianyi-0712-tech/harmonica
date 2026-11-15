@@ -17,6 +17,7 @@ const file = ref(null)
 const fileName = ref('')
 
 const voices = computed(() => session.result.value?.score?.voices || [])
+const voiceHints = computed(() => session.result.value?.voice_hints || [])
 const SAMPLE_JIANPU = '1=C 4/4\n1 1 5 5 | 6 6 5- | 4 4 3 3 | 2 2 1-'
 
 watch(() => props.appliedResult, (value) => {
@@ -68,7 +69,8 @@ async function convertLibrary(item) {
       </template>
     </SourceCard>
 
-    <ParamBar :options="options" :voices="voices" @change="session.setOptions" />
+    <ParamBar :options="options" :voices="voices" :voice-hints="voiceHints"
+              @change="session.setOptions" />
 
     <ResultWorkbench
       :session="session"

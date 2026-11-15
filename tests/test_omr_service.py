@@ -220,3 +220,91 @@ def test_capo_transposes_up(twinkle_payload):
     payload = rerender(jianpu_text=twinkle_payload["jianpu_text"],
                        source_instrument="guitar", capo=2)
     assert payload["melody"][0]["midi"] == twinkle_payload["melody"][0]["midi"] + 2
+
+
+# ---------------------------------------------------------------------------
+# P0: default melody voice selection (top-register staff, not "most notes")
+# ---------------------------------------------------------------------------
+
+
+def _voice(name: str, midi: int, count: int) -> Voice:
+    return Voice(name, [
+        Note(midi=midi, start=float(i), duration=1.0) for i in range(count)
+    ])
+
+
+def _yuejin_like_score() -> Score:
+    """Same shape as the user's page: Voice.1 is the bass with most notes."""
+    return Score(meter="4/4", voices=[
+        _voice("Piano.5.s2", 66, 86),
+        _voice("Piano.1", 78, 70),      # Harm. melody, top staff
+        _voice("Voice.1", 48, 103),     # piano LH, current max-notes winner
+        _voice("Voice.2", 42, 16),
+    ])
+
+
+def test_score_payload_auto_selects_the_top_staff_voice():
+    from backend.omr_service import _score_payload
+
+    payload = _score_payload(_yuejin_like_score(), engine="homr",
+                             notation="staff", page=1, pages=1,
+                             warnings=[], partial=False)
+    assert payload["chosen_voice"] == 1
+    assert payload["score"]["voices"][1]["name"] == "Piano.1"
+    melody = [n["midi"] for n in payload["melody"]]
+    assert melody and sum(melody) / len(melody) >= 70
+
+
+def test_score_payload_keeps_explicit_chosen_voice():
+    from backend.omr_service import _score_payload
+
+    payload = _score_payload(_yuejin_like_score(), engine="homr",
+                             notation="staff", page=1, pages=1,
+                             warnings=[], partial=False, chosen_voice=2)
+    assert payload["chosen_voice"] == 2
+    melody = [n["midi"] for n in payload["melody"]]
+    assert melody and sum(melody) / len(melody) < 55
+
+
+def test_score_payload_falls_back_when_names_are_unparseable():
+    from backend.omr_service import _score_payload
+
+    score = Score(meter="4/4", voices=[
+        _voice("melody", 80, 10),
+        _voice("bass", 40, 100),
+    ])
+    payload = _score_payload(score, engine="homr", notation="staff",
+                             page=1, pages=1, warnings=[], partial=False)
+    assert payload["chosen_voice"] == 1  # old max-notes fallback
+
+
+def _cwmrhondda_like_score() -> Score:
+    return Score(meter="4/4", voices=[
+        _voice("Piano.1", 72, 228),     # top staff chord bed
+        _voice("Piano.2", 76, 5),       # tiny fragment on the same staff
+        _voice("Piano.5.s2", 51, 200),  # bass staff
+    ])
+
+
+def test_score_payload_merges_sibling_voices_on_the_top_staff():
+    from backend.omr_service import _score_payload
+
+    payload = _score_payload(_cwmrhondda_like_score(), engine="homr",
+                             notation="staff", page=1, pages=1,
+                             warnings=[], partial=False)
+    assert payload["chosen_voice"] == 0
+    # 228 top-staff notes + the 5-note fragment folded into Piano.1
+    assert len(payload["score"]["voices"][0]["notes"]) == 233
+    assert max(n["midi"] for n in payload["melody"]) == 76
+
+
+def test_score_payload_does_not_merge_when_user_picked_a_voice():
+    from backend.omr_service import _score_payload
+
+    payload = _score_payload(_cwmrhondda_like_score(), engine="homr",
+                             notation="staff", page=1, pages=1,
+                             warnings=[], partial=False, chosen_voice=2)
+    assert payload["chosen_voice"] == 2
+    assert len(payload["score"]["voices"][0]["notes"]) == 228
+    melody = [n["midi"] for n in payload["melody"]]
+    assert melody and sum(melody) / len(melody) < 55

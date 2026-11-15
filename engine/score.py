@@ -219,7 +219,12 @@ def copy_score(score: Score) -> Score:
     """Deep-ish copy so normalization doesn't mutate a caller's score."""
     from dataclasses import replace
 
-    voices = [Voice(v.name, [replace(n) for n in v.notes]) for v in score.voices]
+    # v3: carry instrument metadata through copies -- build_result() copies
+    # the score before picking a melody, so dropping program/channel here
+    # would silently disable the instrument priors on every API path.
+    voices = [Voice(v.name, [replace(n) for n in v.notes],
+                    program=v.program, channel=v.channel, is_drum=v.is_drum)
+              for v in score.voices]
     return replace(score, voices=voices,
                    measures=[replace(m) for m in score.measures],
                    rests=[replace(r) for r in score.rests],

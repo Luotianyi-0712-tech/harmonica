@@ -47,6 +47,7 @@ const STAGE_LABELS = {
 }
 
 const voices = computed(() => session.result.value?.score?.voices || [])
+const voiceHints = computed(() => session.result.value?.voice_hints || [])
 const busy = computed(() => job.active.value || batch.running.value || session.loading.value)
 const omr = computed(() => session.result.value?.omr || null)
 const lowConfidence = computed(() => omr.value?.low_confidence || [])
@@ -194,7 +195,10 @@ function onSitePick(payload) {
     })
     return
   }
-  startFiles([file], { notation: meta.kind === 'jianpu' ? 'jianpu' : 'auto' })
+  // ``site`` lets the OMR classifier route staff-notation pages (some
+  // "简谱" catalogue entries are actually 五线谱) to homr, while dense
+  // numbered pages still use the jianpu engine.
+  startFiles([file], { notation: meta.kind === 'jianpu' ? 'site' : 'auto' })
   // startFiles() resets the view (and this ref); keep the origin page so the
   // partial-result banner can offer "去原站看清晰图" when OCR is incomplete.
   sitePickMeta.value = meta
@@ -338,7 +342,8 @@ async function applyCorrections(patch) {
       <a v-else-if="omrText" href="#" @click.prevent="copyOmrText">复制识别文本</a>
     </section>
 
-    <ParamBar :options="options" :voices="voices" @change="session.setOptions" />
+    <ParamBar :options="options" :voices="voices" :voice-hints="voiceHints"
+              @change="session.setOptions" />
 
     <ResultWorkbench
       :session="session"

@@ -20,6 +20,7 @@ const lastForm = ref(null)
 const correctionOpen = ref(false)
 
 const voices = computed(() => session.result.value?.score?.voices || [])
+const voiceHints = computed(() => session.result.value?.voice_hints || [])
 const busy = computed(() => job.active.value || session.loading.value)
 const polyphonic = computed(() => {
   const r = session.result.value
@@ -68,7 +69,8 @@ async function applyCorrections(patch) {
     <AsyncJobCard v-if="job.kind.value" :job="job" @retry="retry" />
     <p v-if="polyphonic" class="poly-hint">检测到复音输入：只保留主旋律，低置信音已标出；请人工校正后再导出。</p>
 
-    <ParamBar :options="options" :voices="voices" @change="session.setOptions" />
+    <ParamBar :options="options" :voices="voices" :voice-hints="voiceHints"
+              @change="session.setOptions" />
 
 
     <ResultWorkbench

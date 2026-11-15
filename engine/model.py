@@ -26,12 +26,21 @@ class Note:
     confidence: float = 1.0
     source_span: tuple[int, int] | None = None
     tuplet: tuple[int, int] | None = None   # (actual, normal), e.g. (3, 2)
+    # v3: MIDI note-on velocity (0-127). Defaults keep every v2 constructor
+    # valid; parsers that have no dynamics leave it neutral.
+    velocity: int = 80
 
 
 @dataclass
 class Voice:
     name: str
     notes: list[Note] = field(default_factory=list)
+    # v3: instrument identity from the source file. All three default to
+    # "unknown" so ``Voice(name, notes)`` call sites (MusicXML, ABC, text, OMR,
+    # audio) keep working unchanged; only the MIDI parser fills them today.
+    program: int | None = None
+    channel: int | None = None
+    is_drum: bool = False
 
 
 @dataclass

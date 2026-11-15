@@ -29,6 +29,8 @@ from engine.melody import extract_melody, pick_melody_voice
 from engine.model import EngineError, Score
 from engine.omr.classify import classify as classify_notation
 from engine.omr.preprocess import prepare as preprocess_image
+from engine.omr.voice_select import (merge_selected_staff,
+                                     select_melody_voice)
 from engine.omr import recognize as omr_recognize
 from engine.omr.base import (OMREngineUnavailable, OMRRecognitionError,
                              OMRTimeoutError)
@@ -180,15 +182,19 @@ def _score_payload(score: Score, *, engine: str, notation: str, page: int,
                    low_confidence: list[dict] | None = None,
                    musicxml: str = "", text: str = "",
                    chosen_voice: int | None = None) -> dict:
+    # OMR voices are split by (part, staff) and named structurally
+    # (``Piano.5.s2`` / ``Voice.1``): "most notes" usually picks the piano left
+    # hand. The selector groups by staff, drops tiny fragments and takes the
+    # highest-register group; an explicit chosen_voice always wins. On the
+    # automatic path, fold sibling voices of that staff into the representative
+    # so the top-staff skyline is complete. See engine/omr/voice_select.py and
+    # research/harp-omr-voice-guitar-2026-11-15.md.
+    auto_selected = not (chosen_voice is not None
+                         and 0 <= chosen_voice < len(score.voices))
+    voice_index = select_melody_voice(score, chosen_voice)
+    if auto_selected:
+        merge_selected_staff(score, voice_index)
     normalize(score)
-    # OMR parts are split by staff/voice, so "most notes" (usually the right
-    # hand / melody staff) is a better default than the generic name/pitch
-    # heuristic, which can grab a tiny high-pitched voice.
-    if chosen_voice is not None and 0 <= chosen_voice < len(score.voices):
-        voice_index = chosen_voice
-    else:
-        voice_index = max(range(len(score.voices)),
-                          key=lambda i: len(score.voices[i].notes))
     melody, decompositions = extract_melody(score, voice_index)
 
     payload: dict[str, Any] = {
@@ -274,6 +280,18 @@ def analyze(data: bytes, filename: str = "", *, notation: str = "auto",
     info = classify_notation(prepared.to_array())
     requested = (notation or "auto").lower()
     family = info.notation
+    # ``site`` is the image-page online-score mode: the origin page is a 简谱
+    # site, but catalogues sometimes serve a staff-notation page (e.g. 青花瓷).
+    # Prefer jianpu for unknown/dense numbered pages, but let a confident staff
+    # detection route to homr instead of forcing the wrong OCR engine.
+    if requested == "site":
+        if family == "staff":
+            requested = "staff"
+        elif family == "tab":
+            requested = "site"          # falls through to the tab rejection
+        else:
+            requested = "jianpu"
+            family = "jianpu"
     if requested in ("staff", "jianpu") and family == "unknown":
         # an explicit choice beats a low-confidence guess
         family = requested

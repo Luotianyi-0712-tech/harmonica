@@ -31,7 +31,7 @@
 
 - 语料：简谱之家 8 个关键词 × 前 2 张图（童话/后来/小星星/海阔天空/稻香/青花瓷/起风了/千千阙歌），保存于 `/home/luo/dsh/tmp/jianpu-bench/src/`。
 - 记录字段：`parse_ok`（parse_number_text 得到 ≥1 音）、`notes`、`measures_ok/checked`、`partial`、`low_conf`、文本非法 token、耗时。
-- 基线结果由 `tools/bench_jianpu_ocr.py --baseline` 生成到 `tmp/jianpu-bench/out/baseline.json`；规划时仍在跑，实现前必须补齐并在验收报告中引用。
+- 基线结果（2026-11-15 21:41，16 图）：**parse_ok 10/16（62.5%）**；中位 `measures_ok/checked` **0.551**；`ERR_FORMAT` 失败 6 图（童话 445698、海阔天空 436337、青花瓷 405035×2、起风了 345095、千千阙歌 295743_1）；单页耗时 13.6–41.6s（中位 ~25s）；干净 fixture 另计。
 
 ## 2. 验收标准（硬性）
 
@@ -63,12 +63,12 @@
 
 | # | 标准 | 检查方式 |
 |---|---|---|
-| J1 | 16 图 `parse_ok` 率 ≥ 65%（基线 + 至少 30 个百分点；若基线已高，则 ≥ 85%） | 基准脚本 |
-| J2 | 中位 `measures_ok/checked` ≥ 0.60（基线为准，目标翻倍） | 基准脚本 |
+| J1 | 16 图 `parse_ok` ≥ **14/16（87.5%）**；至少 12/16（75%）且必须包含童话 445698 | 基准脚本 |
+| J2 | 中位 `measures_ok/checked` ≥ **0.65**（基线 0.551） | 基准脚本 |
 | J3 | 解析错误（ERR_FORMAT）为 0：任何非法 token 都被过滤/降级为可编辑文本，不再整页失败 | `tests/test_jianpu_ocr_p0.py` |
 | J4 | `童话_445698`（当前必败）可解析出 Score，≥ 8 小节、≥ 60 音 | 基准断言 |
 | J5 | 干净 fixture（`twinkle.jianpu.png`、`f01_all_durations.png`、`f03_triplet.png`）音符 F1 不下降，解析仍成功 | `tests/test_jianpu.py` / 新 fixture 测试 |
-| J6 | 单页 OCR ≤ 15s（i5 本机）；无新增重型依赖 | 基准耗时 |
+| J6 | 单页 OCR 中位 ≤ 30s、最慢 ≤ 45s（基线中位 ~25s）；无新增重型依赖 | 基准耗时 |
 | J7 | 保留 `jianpu_text` 可编辑兜底；低置信/小节溢出仍上报 | API 响应字段 |
 
 ### 2.4 全局

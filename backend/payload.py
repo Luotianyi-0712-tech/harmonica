@@ -11,7 +11,7 @@ from dataclasses import asdict
 
 from engine.jianpu import degree_of, from_score as jianpu_from_score, to_svg as jianpu_to_svg
 from engine.keys import jianpu_tonic_pc
-from engine.melody import melody_rests
+from engine.melody import melody_rests, voice_hints
 from engine.model import Score
 from engine.numbertab import number_tokens
 from engine.pipeline import ConversionResult, Options, convert_score
@@ -299,6 +299,10 @@ def build_result(score: Score, options: Options | None = None, *,
         "result_id": _result_id(work, opts),
         "input": source or work.source or {"kind": "unknown"},
         "score": score_to_dict(work),
+        # M6: ranked voice hints for the melody-voice dropdown (auto pick,
+        # percussion/bass/accompaniment labels). Additive field; computed from
+        # the same score the picker sees so UI order == pick_melody_voice().
+        "voice_hints": voice_hints(work),
         "melody": [
             {"index": i, "event_id": n.id or f"e{i}", "midi": n.midi,
              "start": n.start, "duration": n.duration, "measure": n.measure,

@@ -111,7 +111,10 @@ class JianpuEngine(OMREngine):
         if not self.available():
             raise OMREngineUnavailable(
                 "简谱识别引擎未就绪（检查 rapidocr / tools/jianpu_omr_rapid.py）")
-        prepared = preprocess.prepare(data, filename, page=page)
+        # Numbered notation has its own height-band preprocessing; the staff
+        # path keeps using preprocess.prepare() unchanged.
+        prepare = getattr(preprocess, "prepare_jianpu", preprocess.prepare)
+        prepared = prepare(data, filename, page=page)
         warnings = list(prepared.warnings)
         env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
         with preprocess.ascii_tempdir("jianpu_") as td:
