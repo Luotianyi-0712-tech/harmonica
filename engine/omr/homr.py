@@ -38,11 +38,15 @@ class HomrEngine(OMREngine):
     media = "any"          # images natively; PDF via preprocess rendering
     notation = "staff"
     status = "ok"
-    timeout = 180.0
+    #: First-run ONNX warm-up and dense multi-system pages routinely exceed
+    #: 180 s on this 4-core host (measured 169–220 s in the v3 P0 benchmark).
+    #: 420 s keeps the timeout useful without turning a slow page into a
+    #: spurious "No staffs found" error; override with ``HOMR_TIMEOUT``.
+    timeout = 420.0
 
     def __init__(self, command: str | None = None, timeout: float | None = None):
         self.command = command or os.environ.get("HOMR_CMD")
-        self.timeout = timeout or env_float("HOMR_TIMEOUT", 180.0)
+        self.timeout = timeout or env_float("HOMR_TIMEOUT", 420.0)
 
     def _cmd(self) -> list[str]:
         if self.command:
