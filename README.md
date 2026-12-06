@@ -11,6 +11,8 @@ MIDI / 图片 / 音频 ──▶ 旋律提取 ──▶ 确定性转换引擎 �
                                                       └─ 导出（tab 文本 / MusicXML / MIDI）
 ```
 
+![MIDI 转口琴谱：左边简谱、下边指法对照](docs/screenshots/midi-to-tab.png)
+
 ---
 
 ## 目录
