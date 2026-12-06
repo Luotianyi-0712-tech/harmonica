@@ -1,5 +1,5 @@
 <script setup>
-/** Online score-site search panel (currently 简谱之家 / jianpujia).
+/** Online score-site search panel (简谱之家 / 爱曲谱网).
  *
  * Self-contained: it talks to ``/api/score-sites/*`` directly by default, or
  * accepts an ``api`` prop with ``{providers, search, detail, image}`` for tests
@@ -133,7 +133,7 @@ onMounted(async () => {
     const kinds = kindOptions.value.map((k) => k.id)
     if (kinds.length && !kinds.includes(kind.value)) kind.value = kinds[0]
   } catch (err) {
-    providerWarning.value = err?.message || '谱站列表加载失败，已使用简谱之家默认配置'
+    providerWarning.value = err?.message || '谱站列表加载失败，已使用内置默认配置'
   }
 })
 
@@ -267,7 +267,10 @@ function countLabel(item) {
     <header class="site-head">
       <div>
         <h2>在线简谱站</h2>
-        <p>搜索简谱之家（无需登录），选中后抓取原图交给图片识别；抓不到时保留原站入口。</p>
+        <p>{{ selectedProvider?.note || '搜索在线曲谱站（无需登录），选中后抓取原图交给图片识别；抓不到时保留原站入口。' }}</p>
+        <p v-if="selectedProvider?.catalog?.count" class="catalog-count">
+          本地曲库已收录 {{ selectedProvider.catalog.count.toLocaleString() }} 首 · 全站可搜
+        </p>
       </div>
       <span class="lic-chip">仅个人学习</span>
     </header>
@@ -383,6 +386,7 @@ function countLabel(item) {
 .item-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .item-title strong { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tag { flex: none; font-size: 10px; color: var(--accent-strong); background: var(--accent-pale); border: 1px solid var(--accent-border); border-radius: 999px; padding: 0 7px; }
+.catalog-count { color: var(--accent-strong); font-size: 11.5px; margin-top: 2px; }
 .item-meta { font-size: 11px; color: var(--text-faint); display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .dot { opacity: .6; }
 .detail-link { color: var(--accent-strong); text-decoration: none; }

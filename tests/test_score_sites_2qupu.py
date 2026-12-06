@@ -133,9 +133,44 @@ def test_2qupu_search_url_is_get_with_q(monkeypatch):
 
     monkeypatch.setattr(sites, "_request", fake_request)
     monkeypatch.setattr(sites, "_SEARCH_CACHE", sites._TTLCache())
+    monkeypatch.setattr(sites.score_catalog, "search",
+                        lambda q, kind="qupu", limit=24: [])
     payload = sites.search("出塞曲", source="2qupu", kind="qupu", limit=3)
     assert payload["source_label"] == "爱曲谱网"
     assert payload["items"] == []
     assert seen["method"] == "GET"
     assert "q=%E5%87%BA%E5%A1%9E%E6%9B%B2" in seen["url"]
     assert seen["headers"]["Referer"] == "https://www.2qupu.com/"
+
+
+def test_search_accepts_a_pasted_2qupu_detail_url(monkeypatch):
+    monkeypatch.setattr(sites, "_SEARCH_CACHE", sites._TTLCache())
+    monkeypatch.setattr(sites, "detail", lambda url, source="2qupu": {
+        "id": "2qupu:tongsu:5755", "title": "出塞曲（席慕蓉词 李南华曲）",
+        "source": "2qupu", "source_label": "爱曲谱网", "kind": "jianpu",
+        "kind_label": "简谱", "detail_url": TARGET,
+        "image_urls": [IMAGE], "image_count": 1, "detail_loaded": True,
+        "downloadable": True, "license_note": sites.LICENSE_NOTE,
+    })
+    payload = sites.search(TARGET, source="2qupu", kind="jianpu", limit=3)
+    assert len(payload["items"]) == 1
+    assert payload["items"][0]["title"].startswith("出塞曲")
+    assert payload["items"][0]["image_urls"] == [IMAGE]
+
+
+def test_catalog_hit_is_used_before_upstream(monkeypatch):
+    monkeypatch.setattr(sites, "_SEARCH_CACHE", sites._TTLCache())
+    monkeypatch.setattr(sites.score_catalog, "search", lambda q, kind="qupu", limit=24: [{
+        "detail_url": TARGET, "title": "出塞曲（席慕蓉词 李南华曲）",
+        "category": "tongsu", "kind": "jianpu", "composer": "李南华",
+        "lyricist": "席慕蓉", "performer": "蔡琴", "published": "2016-09-27",
+    }])
+    monkeypatch.setattr(sites, "detail", lambda url, source="2qupu": {
+        "title": "出塞曲（席慕蓉词 李南华曲）", "image_urls": [IMAGE],
+        "image_count": 1, "detail_url": url,
+    })
+    payload = sites.search("出塞曲", source="2qupu", kind="qupu", limit=3)
+    assert payload["catalog_hits"] is True
+    assert payload["items"][0]["detail_url"] == TARGET
+    assert payload["items"][0]["category_label"] == "通俗"
+    assert payload["items"][0]["image_urls"] == [IMAGE]

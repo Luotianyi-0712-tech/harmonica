@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import Any, Iterable
 
+from . import score_catalog
+
 SCHEMA = "harp-score-sites/v1"
 
 USER_AGENT = (
@@ -113,8 +115,8 @@ _PROVIDERS: dict[str, dict[str, Any]] = {
         "id": "2qupu",
         "label": "爱曲谱网",
         "homepage": "https://www.2qupu.com/",
-        "note": ("无需登录；搜索通俗/吉他/电子琴等曲谱；原图在 "
-                 "file.2qupu.com，直链需带 2qupu Referer。"),
+        "note": ("无需登录；搜索通俗/吉他/电子琴等曲谱，也可直接粘贴 "
+                 "2qupu 详情页链接；原图在 file.2qupu.com，直链需带 Referer。"),
         "license_note": LICENSE_NOTE,
         "searchable": True,
         "direct_image": True,
@@ -132,11 +134,97 @@ _PROVIDERS: dict[str, dict[str, Any]] = {
         "page_hosts": ("www.2qupu.com", "2qupu.com"),
         "image_hosts": ("file.2qupu.com",),
         "referer": "https://www.2qupu.com/",
+        "catalog": True,
         # /tongsu/20160927/5755.html, /jita/20220826/25013.html, ...
         "detail_path_re": re.compile(
             r"^/(?P<category>[a-z0-9-]+)/\d{8}/\d+\.html$", re.I),
     },
 }
+
+
+_2QUPU_CATEGORY_LABELS = {
+    "minge": "民歌", "tongsu": "通俗", "meisheng": "美声", "hechang": "合唱",
+    "shaoer": "少儿", "gangqin": "钢琴", "dianziqin": "电子琴",
+    "shoufengqin": "手风琴", "sakesi": "萨克斯", "changdi": "长笛",
+    "tongguan": "铜管", "dixiao": "笛箫", "guzhengguqin": "古筝古琴",
+    "jita": "吉他", "hulusi": "葫芦丝", "erhu": "二胡", "pipa": "琵琶",
+    "yangqin": "扬琴", "kouqin": "口琴", "tiqin": "提琴",
+    "jiazigu": "架子鼓", "chiba": "尺八", "jingju": "京剧", "yueju": "越剧",
+    "huangmeixi": "黄梅戏", "huaguxi": "花鼓戏", "yuju": "豫剧",
+    "pingju": "评剧", "errenzhuan": "二人转", "kunqu": "昆曲",
+    "xiju": "锡剧", "qita": "其他",
+}
+
+
+def _catalog_items(query: str, *, kind: str, limit: int) -> list[dict]:
+    if not _PROVIDERS["2qupu"].get("catalog"):
+        return []
+    rows = score_catalog.search(query, kind=kind, limit=limit)
+    items: list[dict] = []
+    for row in rows:
+        path = urllib.parse.urlsplit(row["detail_url"]).path or ""
+        category = row.get("category", "")
+        detail_url = row["detail_url"]
+        stem = path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        item_kind = row.get("kind") or ("jitapu" if category == "jita" else "jianpu")
+        items.append({
+            "id": f"2qupu:{category}:{stem}",
+            "title": row["title"],
+            "source": "2qupu",
+            "source_label": "爱曲谱网",
+            "kind": item_kind,
+            "kind_label": "吉他谱" if item_kind == "jitapu" else "简谱",
+            "category": category,
+            "category_label": _2QUPU_CATEGORY_LABELS.get(category, category),
+            "composer": row.get("composer", ""),
+            "performer": row.get("performer", ""),
+            "detail_url": detail_url,
+            "image_urls": [],
+            "image_count": None,
+            "detail_loaded": False,
+            "downloadable": False,
+            "license_note": LICENSE_NOTE,
+        })
+    return items
+
+
+def _catalog_payload(provider: dict, query: str, kind: str,
+                     items: list[dict], limit: int) -> dict:
+    """Enrich local catalog hits with detail data and build the API payload."""
+    warnings: list[str] = []
+    prefetch = min(len(items), SEARCH_PREFETCH_DETAILS)
+    detail_failures = 0
+    for item in items[:prefetch]:
+        try:
+            detail_item = detail(item["detail_url"], source=provider["id"])
+        except ScoreSiteError as exc:
+            detail_failures += 1
+            item["detail_error"] = exc.message
+            continue
+        item.update({
+            "title": detail_item.get("title") or item["title"],
+            "image_urls": detail_item.get("image_urls") or [],
+            "image_count": detail_item.get("image_count"),
+            "detail_loaded": True,
+            "downloadable": bool(detail_item.get("image_urls")),
+        })
+    if detail_failures:
+        warnings.append("部分曲谱的图片信息暂时没取到；点「在线识别」时会再试一次。")
+    payload = {
+        "schema": SCHEMA,
+        "query": query,
+        "source": provider["id"],
+        "source_label": provider["label"],
+        "kind": kind,
+        "items": items,
+        "warnings": warnings,
+        "license_note": provider["license_note"],
+        "store_note": NO_STORE_NOTE,
+        "cached": False,
+        "catalog_hits": True,
+    }
+    _SEARCH_CACHE.set((provider["id"], kind, query, limit), payload)
+    return payload
 
 
 def _provider(source: str) -> dict[str, Any]:
@@ -164,6 +252,7 @@ def providers() -> list[dict]:
             "direct_image": bool(p["direct_image"]),
             "kinds": [dict(k) for k in p["kinds"]],
             "image_hosts": list(p["image_hosts"]),
+            "catalog": score_catalog.status() if p.get("catalog") else None,
         })
     return out
 
@@ -946,6 +1035,37 @@ def search(q: str, *, source: str = "jianpujia", kind: str = "jianpu",
     if cached is not None:
         cached["cached"] = True
         return cached
+
+    # 爱曲谱网 supports "paste the detail URL" as a search term: the page the
+    # user found (e.g. /tongsu/20160927/5755.html) should work without knowing
+    # the title. Detail fetching already validates host/path.
+    if provider["id"] == "2qupu" and query.startswith(("http://", "https://")):
+        try:
+            item = detail(query, source=provider["id"])
+        except ScoreSiteError as exc:
+            raise ScoreSiteError(
+                "ERR_SCORE_SITE_QUERY", 400,
+                "这个曲谱链接无法识别，请贴爱曲谱网的详情页链接",
+                detail=exc.message) from exc
+        payload = {
+            "schema": SCHEMA,
+            "query": query,
+            "source": provider["id"],
+            "source_label": provider["label"],
+            "kind": kind,
+            "items": [item],
+            "warnings": [],
+            "license_note": provider["license_note"],
+            "store_note": NO_STORE_NOTE,
+            "cached": False,
+        }
+        _SEARCH_CACHE.set(cache_key, payload)
+        return payload
+
+    if provider["id"] == "2qupu":
+        catalog = _catalog_items(query, kind=kind, limit=limit)
+        if catalog:
+            return _catalog_payload(provider, query, kind, catalog, limit)
 
     warnings: list[str] = []
     if provider.get("search_method") == "GET":

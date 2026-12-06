@@ -26,11 +26,14 @@
 | AC7 | 前端图片页：源选“爱曲谱网”→搜“出塞曲”→结果卡片“在线识别” | 面板显示 2qupu 源和结果；点击后取图并进入 OMR，最终结果工作台出现可播放/导出的口琴谱；简谱之家原有搜索仍正常 |
 | AC8 | 全量 `pytest -q --ignore=tests/e2e`、`npm --prefix frontend test`、`npm run build` | 0 failed；build 成功 |
 | AC9 | Windows 真实浏览器按用户路径操作（新 AGENTS §8） | L2/L3：Windows Chrome 打开 Tailscale 8448 → 图片页 → 爱曲谱网 → 搜出塞曲 → 在线识别 → 出现结果；每步截图进 `E:\root\evidence\...`；fresh-context 验收员全 PASS |
+| AC10 | `python tools/index_2qupu.py` 全量建索引 + `GET /api/score-sites/providers` | 本地 catalog ≥25,000 条；providers[2qupu].catalog.count 与实际一致；`search?source=2qupu&q=出塞曲` 命中且 `catalog_hits=true`（不依赖上游搜索）；分类/作词/作曲/演唱可搜 |
+| AC11 | 全站目录重建/增量 | 索引工具可重跑、原子替换、失败不破坏旧库；catalog 测试与 provider 测试通过；索引为 metadata only，不落图片 |
 
 ## 范围
 
 **做：**
 - `backend/library/score_sites.py`：新增 2qupu provider、GET 搜索、详情图解析、Referer、kind 过滤、host 白名单；
+- `backend/library/score_catalog.py` + `tools/index_2qupu.py`：把 2qupu 全站 30+ 分类的元数据（标题/详情 URL/分类/词曲/演唱/日期）索引成本地 SQLite，搜索优先本地、缺库/无结果再回退上游；图片仍按需代理；
 - `backend/routers/score_sites.py`：kind 允许 `qupu`；
 - `frontend/src/components/ScoreSitePanel.vue`（仅在需要时）：源/类型动态选项已支持，验证即可；
 - 测试：新增 2qupu fixture/单测；必要时更新现有 provider 测试；
@@ -38,7 +41,7 @@
 
 **不做：**
 - 不抓取全站/不做批量爬虫、不绕过登录/付费/反爬；
-- 不把 2qupu 曲谱写入 library.db 或对外分发；
+- 不把 2qupu 曲谱写入 library.db 或对外分发；本地 catalog 只存元数据，不存图片/音频；
 - 不改变吉他六线谱“只外链”的既有策略；
 - 不重构现有 Provider 抽象（只做最小泛化）。
 
