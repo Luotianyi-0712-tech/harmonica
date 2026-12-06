@@ -23,7 +23,7 @@ from ..library import score_sites as sites
 
 router = APIRouter(prefix="/api/score-sites", tags=["score-sites"])
 
-_ALLOWED_KINDS = "^(jianpu|jitapu|all)$"
+_ALLOWED_KINDS = "^(qupu|jianpu|jitapu|all)$"
 
 
 def _api_error(exc: sites.ScoreSiteError) -> ApiError:
@@ -33,7 +33,7 @@ def _api_error(exc: sites.ScoreSiteError) -> ApiError:
 
 @router.get("/providers")
 def api_providers():
-    """List the configured score sites (currently jianpujia only)."""
+    """List the configured score sites (jianpujia + 2qupu)."""
     return {
         "schema": sites.SCHEMA,
         "providers": sites.providers(),
@@ -64,7 +64,7 @@ def api_search(
 def api_detail(
         url: str = Query(..., min_length=1, max_length=600),
         source: str = Query("jianpujia", max_length=40)):
-    """Return the image list for one jianpujia detail page."""
+    """Return the image list for one provider detail page."""
     try:
         item = sites.detail(url, source=source)
     except sites.ScoreSiteError as exc:

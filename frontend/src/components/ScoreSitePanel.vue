@@ -23,7 +23,7 @@
  * not support ``tab`` yet, the parent should fall back to opening ``detail_url``;
  * this panel always keeps a visible "去原站" link for that reason.
  */
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 
 const props = defineProps({
   api: { type: Object, default: null },
@@ -135,6 +135,14 @@ onMounted(async () => {
   } catch (err) {
     providerWarning.value = err?.message || '谱站列表加载失败，已使用简谱之家默认配置'
   }
+})
+
+// Switching providers changes the valid `kind` set (2qupu adds 全部曲谱).
+// Never leave a stale `qupu` selected when going back to jianpujia, or the
+// search API answers ERR_SCORE_SITE_KIND.
+watch(source, () => {
+  const kinds = kindOptions.value.map((k) => k.id)
+  if (kinds.length && !kinds.includes(kind.value)) kind.value = kinds[0]
 })
 
 /* --------------------------------------------------------------- actions */

@@ -1,17 +1,8 @@
 """Online score-site providers — server-side search, detail and image proxy.
 
-First (and currently only) provider is **简谱之家** (jianpujia.com), which needs
-no login:
-
-* ``POST https://www.jianpujia.com/e/search/index.php`` with
-  ``show=title&tempid=1&tbname=news&mid=1&dopost=search&keyboard=<q>``
-  answers ``302`` and redirects to ``/e/search/result/?searchid=...``.
-* Search hits are plain ``<a href="/jianpu/<id>.html" title="...">`` links.
-* Detail pages embed 1-2 direct ``https://image.jianpujia.com/...gif`` images.
-
-The module is deliberately stdlib-only (``urllib`` + ``http.cookiejar``) so the
-API keeps working on deployments that do not install ``httpx``/``requests``.
-It also implements the safety rails the router relies on:
+Two providers: **简谱之家** (jianpujia.com) and **爱曲谱网** (2qupu.com). Both
+need no login; 2qupu image hosts require a Referer header but otherwise the
+same stdlib-only transport and safety rails apply:
 
 * strict host allow-lists for page and image URLs (no arbitrary proxy),
 * HTTPS-only, no credentials-in-URL, public-IP DNS check (basic SSRF guard),
@@ -26,6 +17,7 @@ project's unified ``ApiError`` JSON contract.
 from __future__ import annotations
 
 import copy
+import gzip
 import http.cookiejar
 import ipaddress
 import re
@@ -115,6 +107,34 @@ _PROVIDERS: dict[str, dict[str, Any]] = {
         ),
         "page_hosts": ("www.jianpujia.com", "jianpujia.com"),
         "image_hosts": ("image.jianpujia.com",),
+        "referer": "https://www.jianpujia.com/",
+    },
+    "2qupu": {
+        "id": "2qupu",
+        "label": "爱曲谱网",
+        "homepage": "https://www.2qupu.com/",
+        "note": ("无需登录；搜索通俗/吉他/电子琴等曲谱；原图在 "
+                 "file.2qupu.com，直链需带 2qupu Referer。"),
+        "license_note": LICENSE_NOTE,
+        "searchable": True,
+        "direct_image": True,
+        "search_url": "https://www.2qupu.com/index.php",
+        "search_method": "GET",
+        "search_params": {
+            "m": "search", "c": "index", "a": "init",
+            "typeid": "1", "siteid": "1",
+        },
+        "kinds": (
+            {"id": "qupu", "label": "全部曲谱"},
+            {"id": "jianpu", "label": "简谱"},
+            {"id": "jitapu", "label": "吉他谱"},
+        ),
+        "page_hosts": ("www.2qupu.com", "2qupu.com"),
+        "image_hosts": ("file.2qupu.com",),
+        "referer": "https://www.2qupu.com/",
+        # /tongsu/20160927/5755.html, /jita/20220826/25013.html, ...
+        "detail_path_re": re.compile(
+            r"^/(?P<category>[a-z0-9-]+)/\d{8}/\d+\.html$", re.I),
     },
 }
 
@@ -126,7 +146,7 @@ def _provider(source: str) -> dict[str, Any]:
         raise ScoreSiteError(
             "ERR_SCORE_SITE_SOURCE", 400,
             f"不支持的谱站：{source or '（空）'}",
-            detail="目前只接入简谱之家（jianpujia）")
+            detail="目前接入简谱之家（jianpujia）和爱曲谱网（2qupu）")
     return provider
 
 
@@ -436,6 +456,7 @@ def _request(method: str, url: str, *, data: dict[str, str] | None = None,
         "User-Agent": USER_AGENT,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.6",
+        "Accept-Encoding": "gzip",
         "Referer": "https://www.jianpujia.com/",
     }
     if payload is not None:
@@ -474,6 +495,19 @@ def _request(method: str, url: str, *, data: dict[str, str] | None = None,
                                 "谱站返回了非图片内容，已拒绝",
                                 detail=f"content-type={mime or 'unknown'}")
                     body = _read_limited(resp, max_bytes)
+                    encoding = (resp.headers.get("content-encoding") or "").lower()
+                    if encoding == "gzip" or body[:2] == b"\x1f\x8b":
+                        try:
+                            body = gzip.decompress(body)
+                        except (OSError, EOFError) as exc:
+                            raise ScoreSiteError(
+                                "ERR_SCORE_SITE_UPSTREAM", 502,
+                                "谱站返回了损坏的压缩内容",
+                                detail=str(exc)[:120]) from exc
+                        if len(body) > max_bytes:
+                            raise ScoreSiteError(
+                                "ERR_SCORE_SITE_TOO_LARGE", 413,
+                                "谱站解压后的内容超过大小上限")
                     return _HttpResponse(
                         status=int(getattr(resp, "status", 200) or 200),
                         url=resp.geturl(),
@@ -589,15 +623,20 @@ class _DetailParser(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.title = ""
+        self.h1 = ""
         self.image_srcs: list[str] = []
         self._in_title = False
         self._title_parts: list[str] = []
+        self._in_h1 = False
+        self._h1_parts: list[str] = []
 
     def handle_starttag(self, tag, attrs):
         tag = tag.lower()
         values = dict(attrs)
         if tag == "title":
             self._in_title = True
+        elif tag == "h1":
+            self._in_h1 = True
         elif tag == "img":
             for key in ("src", "data-src", "data-original"):
                 value = (values.get(key) or "").strip()
@@ -608,11 +647,17 @@ class _DetailParser(HTMLParser):
     def handle_data(self, data):
         if self._in_title:
             self._title_parts.append(data)
+        if self._in_h1:
+            self._h1_parts.append(data)
 
     def handle_endtag(self, tag):
-        if tag.lower() == "title":
+        tag = tag.lower()
+        if tag == "title":
             self._in_title = False
             self.title = "".join(self._title_parts).strip()
+        elif tag == "h1":
+            self._in_h1 = False
+            self.h1 = "".join(self._h1_parts).strip()
 
 
 def _clean_title(raw: str) -> str:
@@ -630,15 +675,16 @@ def _normalize_detail_url(url: str, provider: dict) -> str:
     raw = (url or "").strip()
     if not raw:
         raise ScoreSiteError("ERR_SCORE_SITE_URL", 400, "缺少谱站详情页地址")
+    base = f"https://{provider['page_hosts'][0]}"
     if raw.startswith("/"):
-        raw = "https://www.jianpujia.com" + raw
+        raw = base + raw
     parts = urllib.parse.urlsplit(raw)
     if parts.scheme not in ("http", "https"):
         raise ScoreSiteError("ERR_SCORE_SITE_URL", 400, "详情页地址格式不正确")
     host = (parts.hostname or "").lower().rstrip(".")
     if host not in provider["page_hosts"]:
         raise ScoreSiteError("ERR_SCORE_SITE_HOST", 403,
-                             "只允许简谱之家的详情页",
+                             f"只允许{provider['label']}的详情页",
                              detail=f"host={host or 'unknown'}")
     if parts.username or parts.password:
         raise ScoreSiteError("ERR_SCORE_SITE_URL", 403,
@@ -651,12 +697,13 @@ def _normalize_detail_url(url: str, provider: dict) -> str:
         raise ScoreSiteError("ERR_SCORE_SITE_URL", 403,
                              "详情页地址端口不在允许范围")
     path = re.sub(r"/+", "/", parts.path or "")
-    if not _RESULT_HREF.match(path):
+    path_re = provider.get("detail_path_re") or _RESULT_HREF
+    if not path_re.match(path):
         raise ScoreSiteError(
             "ERR_SCORE_SITE_URL", 400,
-            "只支持 /jianpu/<id>.html 或 /jitapu/<id>.html 详情页",
+            f"不是{provider['label']}支持的详情页地址",
             detail=f"path={path[:120]}")
-    return "https://www.jianpujia.com" + path
+    return base + path
 
 
 def _normalize_image_url(url: str, provider: dict) -> str:
@@ -746,9 +793,73 @@ def parse_search_html(html: str, *, kind: str = "jianpu",
     return items
 
 
+def parse_2qupu_search_html(html: str, *, kind: str = "qupu",
+                            limit: int = 12) -> list[dict]:
+    """Parse an Aiqupu (2qupu.com) search-result page into item dicts.
+
+    The page is a plain ``<ul class="list_box"><li><h5><a href="...">`` list.
+    Only detail links matching ``detail_path_re`` are kept; artist/album links
+    (``/hot/...``) and unrelated anchors are ignored.
+    """
+    provider = _PROVIDERS["2qupu"]
+    path_re = provider["detail_path_re"]
+    kind = (kind or "qupu").lower()
+    if kind not in ("qupu", "jianpu", "jitapu", "all"):
+        raise ScoreSiteError("ERR_SCORE_SITE_KIND", 400,
+                             f"不支持的谱类型：{kind}")
+    parser = _SearchParser()
+    try:
+        parser.feed(html or "")
+        parser.close()
+    except Exception:  # malformed HTML must not 500 the API
+        pass
+    seen: set[str] = set()
+    items: list[dict] = []
+    for link in parser.links:
+        href = (link.get("href") or "").strip()
+        if not href:
+            continue
+        absolute = urllib.parse.urljoin("https://www.2qupu.com/", href)
+        parts = urllib.parse.urlsplit(absolute)
+        if (parts.hostname or "").lower() not in provider["page_hosts"]:
+            continue
+        match = path_re.search(parts.path or "")
+        if not match:
+            continue
+        category = (match.group("category") or "").lower()
+        item_kind = "jitapu" if category == "jita" else "jianpu"
+        if kind in ("jianpu", "jitapu") and item_kind != kind:
+            continue
+        detail_url = urllib.parse.urlunsplit(
+            ("https", "www.2qupu.com", match.group(0), "", ""))
+        if detail_url in seen:
+            continue
+        seen.add(detail_url)
+        raw_title = link.get("title") or "".join(link.get("text") or [])
+        title = _clean_title(raw_title) or f"{category} 曲谱"
+        stem = (match.group(0).rsplit("/", 1)[-1] or "").rsplit(".", 1)[0]
+        items.append({
+            "id": f"2qupu:{category}:{stem}",
+            "title": title,
+            "source": "2qupu",
+            "source_label": "爱曲谱网",
+            "kind": item_kind,
+            "kind_label": "吉他谱" if item_kind == "jitapu" else "简谱",
+            "detail_url": detail_url,
+            "image_urls": [],
+            "image_count": None,
+            "detail_loaded": False,
+            "downloadable": False,
+            "license_note": provider["license_note"],
+        })
+        if len(items) >= max(1, min(24, int(limit))):
+            break
+    return items
+
+
 def parse_detail_html(html: str, *, detail_url: str = "",
                       provider: dict | None = None) -> dict:
-    """Return title + allowed image URLs from a jianpujia detail page."""
+    """Return title + allowed image URLs from a provider detail page."""
     provider = provider or _PROVIDERS["jianpujia"]
     parser = _DetailParser()
     try:
@@ -759,7 +870,7 @@ def parse_detail_html(html: str, *, detail_url: str = "",
     image_urls: list[str] = []
     for src in parser.image_srcs:
         absolute = urllib.parse.urljoin(
-            detail_url or "https://www.jianpujia.com/", src.strip())
+            detail_url or f"https://{provider['page_hosts'][0]}/", src.strip())
         try:
             normalized = _normalize_image_url(absolute, provider)
         except ScoreSiteError:
@@ -768,27 +879,37 @@ def parse_detail_html(html: str, *, detail_url: str = "",
             image_urls.append(normalized)
         if len(image_urls) >= 10:
             break
-    title = _clean_title(parser.title)
-    if not title and detail_url:
-        match = _RESULT_HREF.search(urllib.parse.urlsplit(detail_url).path)
-        title = f"{match.group(1)} {match.group(2)}" if match else "未知曲谱"
+
     parts = urllib.parse.urlsplit(detail_url)
-    match = _RESULT_HREF.search(parts.path or "")
-    kind = match.group(1).lower() if match else "jianpu"
+    path = parts.path or ""
+    if provider["id"] == "2qupu":
+        match = provider["detail_path_re"].search(path)
+        category = (match.group("category").lower() if match else "qupu")
+        kind = "jitapu" if category == "jita" else "jianpu"
+        stem = (path.rsplit("/", 1)[-1] or "").rsplit(".", 1)[0]
+        item_id = f"2qupu:{category}:{stem}"
+        title = _clean_title(parser.h1 or parser.title)
+    else:
+        match = _RESULT_HREF.search(path)
+        kind = match.group(1).lower() if match else "jianpu"
+        item_id = f"jianpujia:{kind}:{match.group(2)}" if match else \
+            f"jianpujia:{path}"
+        title = _clean_title(parser.title)
+    if not title:
+        title = "未知曲谱"
     return {
-        "id": f"jianpujia:{kind}:{match.group(2)}" if match else
-              f"jianpujia:{parts.path}",
-        "title": title or "未知曲谱",
-        "source": "jianpujia",
-        "source_label": "简谱之家",
+        "id": item_id,
+        "title": title,
+        "source": provider["id"],
+        "source_label": provider["label"],
         "kind": kind,
-        "kind_label": "简谱" if kind == "jianpu" else "吉他谱",
+        "kind_label": "吉他谱" if kind == "jitapu" else "简谱",
         "detail_url": detail_url,
         "image_urls": image_urls,
         "image_count": len(image_urls),
         "detail_loaded": True,
         "downloadable": bool(image_urls),
-        "license_note": LICENSE_NOTE,
+        "license_note": provider["license_note"],
     }
 
 
@@ -827,28 +948,47 @@ def search(q: str, *, source: str = "jianpujia", kind: str = "jianpu",
         return cached
 
     warnings: list[str] = []
-    form = dict(provider["search_form"])
-    form["keyboard"] = query
-    # Explicit POST -> Location -> GET chain: do not rely on urllib following
-    # the 302, because the followed GET must carry ``Content-Length: 0``.
-    response = _request(
-        "POST", provider["search_url"], data=form,
-        allowed_hosts=provider["page_hosts"], max_bytes=HTML_MAX_BYTES,
-        follow_redirects=False)
-    location = response.header("location")
-    if location:
-        result_url = urllib.parse.urljoin(provider["search_url"], location)
+    if provider.get("search_method") == "GET":
+        params = dict(provider["search_params"])
+        params["q"] = query
+        result_url = provider["search_url"] + "?" + urllib.parse.urlencode(params)
         response = _request(
             "GET", result_url, allowed_hosts=provider["page_hosts"],
             max_bytes=HTML_MAX_BYTES,
-            headers={"Content-Length": "0"}, empty_content_length=True)
-    elif not (200 <= response.status < 300):
-        raise ScoreSiteError(
-            "ERR_SCORE_SITE_UPSTREAM", 502,
-            f"谱站搜索返回异常状态（HTTP {response.status}）",
-            retryable=response.status >= 500)
-    html = _decode_html(response.body, response.headers)
-    items = parse_search_html(html, kind=kind, limit=limit)
+            headers={"Referer": provider["referer"]})
+        if not (200 <= response.status < 300):
+            raise ScoreSiteError(
+                "ERR_SCORE_SITE_UPSTREAM", 502,
+                f"谱站搜索返回异常状态（HTTP {response.status}）",
+                retryable=response.status >= 500)
+        html = _decode_html(response.body, response.headers)
+        items = parse_2qupu_search_html(html, kind=kind, limit=limit)
+    else:
+        form = dict(provider["search_form"])
+        form["keyboard"] = query
+        # Explicit POST -> Location -> GET chain: do not rely on urllib following
+        # the 302, because the followed GET must carry ``Content-Length: 0``.
+        response = _request(
+            "POST", provider["search_url"], data=form,
+            allowed_hosts=provider["page_hosts"], max_bytes=HTML_MAX_BYTES,
+            follow_redirects=False,
+            headers={"Referer": provider["referer"]})
+        location = response.header("location")
+        if location:
+            result_url = urllib.parse.urljoin(provider["search_url"], location)
+            response = _request(
+                "GET", result_url, allowed_hosts=provider["page_hosts"],
+                max_bytes=HTML_MAX_BYTES,
+                headers={"Content-Length": "0",
+                         "Referer": provider["referer"]},
+                empty_content_length=True)
+        elif not (200 <= response.status < 300):
+            raise ScoreSiteError(
+                "ERR_SCORE_SITE_UPSTREAM", 502,
+                f"谱站搜索返回异常状态（HTTP {response.status}）",
+                retryable=response.status >= 500)
+        html = _decode_html(response.body, response.headers)
+        items = parse_search_html(html, kind=kind, limit=limit)
     if not items:
         warnings.append(
             "没有搜到匹配曲谱。可换个更短的关键词，或切换「简谱/吉他谱」再试。")
@@ -899,7 +1039,8 @@ def detail(url: str, *, source: str = "jianpujia") -> dict:
         return cached
     response = _request("GET", detail_url,
                         allowed_hosts=provider["page_hosts"],
-                        max_bytes=HTML_MAX_BYTES)
+                        max_bytes=HTML_MAX_BYTES,
+                        headers={"Referer": provider["referer"]})
     html = _decode_html(response.body, response.headers)
     item = parse_detail_html(html, detail_url=detail_url, provider=provider)
     _DETAIL_CACHE.set(cache_key, item)
@@ -918,7 +1059,8 @@ def fetch_image(url: str, *, source: str = "jianpujia") -> dict:
         max_bytes=IMAGE_MAX_BYTES,
         allowed_content_types=IMAGE_CONTENT_TYPES,
         timeout=IMAGE_TIMEOUT,
-        headers={"Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8"})
+        headers={"Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                 "Referer": provider["referer"]})
     mime = response.header("content-type").split(";", 1)[0].strip().lower()
     if mime not in IMAGE_CONTENT_TYPES:
         raise ScoreSiteError("ERR_SCORE_SITE_TYPE", 415,

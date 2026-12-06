@@ -46,4 +46,4 @@ export const EXPORT_FORMATS = [
   { value: 'text', label: '文本 tab', ext: 'txt' },
 ]
 
-export const APP_VERSION = 'v2-m5'
+export const APP_VERSION = 'v2-m6'
