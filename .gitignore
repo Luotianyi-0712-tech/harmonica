@@ -1,10 +1,42 @@
+# ---------------------------------------------------------------- Python
 __pycache__/
-*.pyc
+*.py[cod]
 .pytest_cache/
 .venv/
-_smoke.musicxml
+venv/
+*.egg-info/
+
+# ------------------------------------------------------- Node / 前端构建产物
 frontend/node_modules/
 frontend/dist/
+
+# ------------------------------------------- 运行时数据、数据库与日志（首次运行生成）
 data/
-artifacts/
+logs/
 *.log
+*.pid
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+artifacts/
+_smoke.musicxml
+
+# ------------------------------------- 本地临时文件、基准输出、机器相关缓存
+tmp/
+.scratch/omr/
+.scratch/orpheusnet/
+tools/candidates_cache.json
+.playwright-mcp/
+
+# ------------------------------------------------------ 大体量原始素材（不随仓库分发）
+# 说明：references/harmonica/ 下五个采样集（chromatic_real / chromatic_C /
+# diatonic_C / tremolo_C / gm_C）是应用运行需要的，**已入库**（约 24MB）；
+# 这里排除的是 490MB 的一手素材池与评估切片，重建方法见 references/harmonica/README.md
+references/harmonica/_sources/
+references/harmonica/_eval/
+
+# ---------------------------------------------------------------- 系统/编辑器
+.DS_Store
+Thumbs.db
+*.swp

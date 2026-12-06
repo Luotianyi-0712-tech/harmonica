@@ -4,7 +4,9 @@ One file holds metadata, the FTS5 index and the MIDI bytes (``files.data``),
 so a backup is ``cp library.db`` and we never create 250k small files.
 
 Environment:
-    LIBRARY_DB         default ``/home/luo/harp-tab-data/library.db``
+    LIBRARY_DB         full path to the DB file (wins over HARP_DATA_DIR)
+    HARP_DATA_DIR      data root, default ``<repo>/data``
+                       → DB default ``<repo>/data/library.db``
     LIBRARY_MODE       ``standard`` (default) or ``lite``
     LIBRARY_MAX_BYTES  hard cap, default ``20GB`` (accepts ``20GB`` / ``2048MB``)
 """
@@ -17,7 +19,11 @@ import sqlite3
 from pathlib import Path
 
 SCHEMA_VERSION = "harp-library/v1"
-DEFAULT_DB = "/home/luo/harp-tab-data/library.db"
+# Portable default: <repo>/data/library.db, or $HARP_DATA_DIR/library.db.
+# $LIBRARY_DB (read in default_db_path) still wins when set explicitly.
+REPO_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = Path(os.environ.get("HARP_DATA_DIR") or (REPO_ROOT / "data"))
+DEFAULT_DB = str(DATA_DIR / "library.db")
 DEFAULT_MAX_BYTES = 20 * 1024 ** 3
 LITE_MAX_PIECES = 5000
 MODES = ("lite", "standard")
