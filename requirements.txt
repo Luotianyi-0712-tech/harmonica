@@ -1,24 +1,34 @@
-# Core web app dependencies (harmonica tab engine + OMR orchestration).
-# The engine itself is pure stdlib; these are only for serving the API + uploads.
+# 口琴谱工坊 — 运行应用所需的依赖。
+# 转换引擎（engine/）本身是纯标准库；这里只有 Web 服务、图像预处理/导出与中文检索。
 fastapi>=0.110
 uvicorn[standard]>=0.27
 python-multipart>=0.0.9
 pydantic>=2.6
 
-# --- OMR engines (optional, heavy; install what you need) -----------------
-# Each backs one engine in engine/omr/. They are OPTIONAL: the web app starts
-# without them and the /api/omr/engines endpoint reports which are available.
-# The registry falls back across whatever is installed.
-#
-#   homr     - deep-learning OMR, best on photos.  pip install homr
-#   oemer    - deep-learning OMR (TensorFlow).      pip install oemer
-#   audiveris- Java CLI for clean printed PDFs; install the Java package and put
-#              `audiveris` on PATH (not a pip package).
-#
-# Uncomment to bake into an image:
-# homr
-# oemer
+# 图片分类与预处理：判定五线谱/简谱/六线谱、灰度化、去噪、缩放。
+# engine/omr/classify.py 与 engine/omr/preprocess.py 在函数内 import cv2，
+# 缺了它服务能起来，但「图片 → 口琴谱」整条链路不可用。
+numpy>=1.26
+opencv-python-headless>=4.9
+# 简谱 OCR（图片 → 简谱识别，RapidOCR + onnxruntime）。缺了它图片页的
+# 简谱分支会提示「简谱识别引擎未就绪」，五线谱分支仍需 homr/oemer。
+rapidocr>=3.0
+onnxruntime>=1.17
+# 简谱 PNG/PDF 导出与字体度量（engine/jianpu/render.py）
+Pillow>=10.0
 
-# Chinese/pinyin search (library)
+# 曲库中文/拼音检索
 pypinyin>=0.50
 opencc-python-reimplemented>=0.1.7
+
+# --- OMR 识别引擎（可选，重；按需装） ---------------------------------------
+# 每个对应 engine/omr/ 下的一个引擎；不装也能启动，/api/omr/engines 会如实
+# 报告可用性，页面给出提示。
+#
+#   homr      - 深度学习 OMR，照片/手机拍摄效果最好   pip install homr
+#   oemer     - 深度学习 OMR（TensorFlow）            pip install oemer
+#   audiveris - 干净印刷/矢量 PDF，Java CLI，装好后把 audiveris 放进 PATH
+#
+# 想打进镜像就取消注释：
+# homr
+# oemer

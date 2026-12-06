@@ -8,6 +8,8 @@ from engine.audio.transcribe import (MIN_NOTE_SECONDS, available_engines,
                                      postprocess, transcribe)
 
 pytestmark = pytest.mark.unit
+# 转录引擎（basic-pitch / librosa.pyin）是可选依赖，未装时整模块跳过。
+pytest.importorskip("librosa", reason="音频可选依赖，见 requirements-audio.txt")
 
 
 def _ev(start, end, midi, conf=0.8):

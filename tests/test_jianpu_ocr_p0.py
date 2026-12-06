@@ -21,6 +21,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from engine.jianputext import parse_number_text          # noqa: E402
+
+# 简谱 OCR 走 RapidOCR；未装时整模块跳过。
+pytest.importorskip("rapidocr", reason="简谱 OCR 依赖 rapidocr")
 from engine.omr import preprocess                        # noqa: E402
 from tools import jianpu_omr_rapid as rapid              # noqa: E402
 from tools.bench_jianpu_ocr import (measure_quality,     # noqa: E402

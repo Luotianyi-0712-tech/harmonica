@@ -24,7 +24,9 @@ _smoke.musicxml
 
 # ------------------------------------- 本地临时文件、基准输出、机器相关缓存
 tmp/
-.scratch/omr/
+# .scratch/omr 里的样张（约 2.6MB）是测试用的乐谱样本，随仓库分发；
+# homr 的模型权重压缩包（decoder/encoder/segnet.zip，约 137MB）不入库。
+.scratch/omr/*.zip
 .scratch/orpheusnet/
 tools/candidates_cache.json
 .playwright-mcp/

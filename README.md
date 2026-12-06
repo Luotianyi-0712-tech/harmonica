@@ -125,7 +125,11 @@ pip install -r requirements-audio.txt
 pip install --no-deps basic-pitch==0.4.0
 ```
 
-不装这些也能正常跑：`/api/omr/engines` 会如实报告哪个引擎不可用，相关页面给出提示，其余功能不受影响。
+**简谱 OCR（图片 → 简谱）开箱即用**：`rapidocr` + `onnxruntime` 已在 `requirements.txt` 里，
+模型随 wheel 一起安装（约 33MB），不联网也能识别。
+
+不装上面这些重依赖也能正常跑：`/api/omr/engines` 会如实报告哪个引擎不可用，相关页面给出提示，
+其余功能（MIDI / 简谱图片 / 曲库 / 导出 / 试听）不受影响。
 
 ---
 
@@ -162,7 +166,8 @@ harmonica/
 ├── deploy/                   systemd 单元、部署说明
 ├── website/                  项目文档静态站（设计/规格/ADR/工单）
 ├── CONTEXT.md                领域术语表（先读这个，再读代码）
-└── DEPLOY.md                 部署细节（Docker / systemd / Nginx / OMR 降级契约）
+├── DEPLOY.md                 部署细节（Docker / systemd / Nginx / OMR 降级契约）
+└── requirements{,-dev,-audio}.txt  运行 / 测试 / 音频识别依赖
 ```
 
 ---
@@ -238,6 +243,9 @@ engine/pipeline.py ── 旋律 → 目标琴映射 → 高亮点
 ## 测试
 
 ```bash
+# 测试依赖（pytest / httpx / pypdf），已在运行依赖之上一层
+pip install -r requirements-dev.txt
+
 # 后端（不需要网络、不需要 OMR 模型）
 pytest -q                      # 552 passed, 1 skipped
 pytest -q -m "not slow"        # 更快，跳过真实模型
@@ -252,6 +260,14 @@ python scripts/e2e/run_full_chain.py
 
 标记：`unit` / `integration` / `slow` / `e2e` / `perf`（见 `pytest.ini`）。
 测试主要接缝是 **HTTP API + 真值语料**，不堆内部函数单测。
+
+音频相关测试（`test_audio_*`）需要 `requirements-audio.txt` 里的可选引擎；没装时这些模块
+用 `pytest.importorskip` 自动跳过，不会把套件染红。想在本地跑全套音频测试：
+
+```bash
+pip install -r requirements-audio.txt
+pip install --no-deps basic-pitch==0.4.0
+```
 
 ---
 
@@ -290,6 +306,7 @@ python tools/index_2qupu.py
 |---|---|
 | 访问 `/` 404 或只有 JSON | 没构建前端：`npm --prefix frontend ci && npm --prefix frontend run build` |
 | `/api/omr/engines` 里 homr/oemer 不可用 | 未安装重依赖；装 `homr`/`oemer` 或忽略（其余功能正常） |
+| 图片页提示「简谱识别引擎未就绪」 | 缺 `rapidocr`/`onnxruntime`：`pip install -r requirements.txt`（精简安装漏了） |
 | 音频页报「引擎未安装」 | `pip install -r requirements-audio.txt` + `pip install --no-deps basic-pitch==0.4.0` |
 | 曲库搜索没结果 | 没导入曲库；见上文或忽略（`LIBRARY_MODE=lite` 可小量导入） |
 | 播放没声音 / 很电子 | 检查 `/samples/chromatic_real/` 可访问；前端设置里「真实采样」开关是否关闭 |

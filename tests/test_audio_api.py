@@ -13,6 +13,8 @@ from backend.main import app
 from engine.audio.synth import C_MAJOR_PHRASE, melody_wav
 
 pytestmark = pytest.mark.integration
+# 音频作业需要可选转录引擎；未装时整模块跳过。
+pytest.importorskip("librosa", reason="音频可选依赖，见 requirements-audio.txt")
 
 client = TestClient(app)
 

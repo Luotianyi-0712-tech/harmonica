@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="608" height="260" viewBox="0 0 608 260"><style>
+  text { font-family: 'DejaVu Sans', 'Segoe UI', Arial, sans-serif; fill:#111; }
+  .digit { font-weight:600; }
+  .acc { fill:#111; }
+  .mnum { fill:#888; font-size:16px; }
+  .dot { fill:#111; }
+  .beam, .dash, .bar { stroke:#111; stroke-width:2; stroke-linecap:round; }
+  .dash { stroke-width:2.4; }
+  .bar { stroke-width:1.6; }
+  .title { font-size:26px; font-weight:700; }
+  .meta { font-size:16px; fill:#333; }
+</style><rect width="100%" height="100%" fill="#fff"/><text x="60.0" y="38.0" font-size="16" class="meta">C（无升降号）  4/4  ♩=90</text><text x="26.0" y="76.0" font-size="18" class="mnum">(1)</text><text x="60.0" y="110.0" font-size="34" class="digit">1</text><text x="88.5" y="110.0" font-size="34" class="digit">1</text><text x="117.0" y="110.0" font-size="34" class="digit">5</text><text x="145.6" y="110.0" font-size="34" class="digit">5</text><text x="174.1" y="110.0" font-size="34" class="digit">6</text><text x="202.6" y="110.0" font-size="34" class="digit">6</text><text x="231.1" y="110.0" font-size="34" class="digit">5</text><line x1="255.6" y1="104.0" x2="277.6" y2="104.0" class="dash"/><text x="304.2" y="110.0" font-size="34" class="digit">4</text><text x="332.7" y="110.0" font-size="34" class="digit">4</text><text x="361.2" y="110.0" font-size="34" class="digit">3</text><text x="389.7" y="110.0" font-size="34" class="digit">3</text><text x="418.2" y="110.0" font-size="34" class="digit">2</text><text x="446.8" y="110.0" font-size="34" class="digit">2</text><text x="475.3" y="110.0" font-size="34" class="digit">1</text><line x1="499.8" y1="104.0" x2="521.8" y2="104.0" class="dash"/><line x1="542.3" y1="70.0" x2="542.3" y2="132.0" class="bar"/></svg>

@@ -8,6 +8,9 @@ from backend.errors import ApiError
 from engine.audio.synth import C_MAJOR_PHRASE, melody_wav, silence
 from engine.model import Score
 
+# 音频服务需要可选的转录引擎（basic-pitch / librosa），未装时整模块跳过。
+pytest.importorskip("librosa", reason="音频可选依赖，见 requirements-audio.txt")
+
 pytestmark = pytest.mark.integration
 
 

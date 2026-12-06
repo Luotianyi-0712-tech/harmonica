@@ -7,6 +7,8 @@ from engine.audio.decode import _decode_soundfile, _decode_wave
 from engine.audio.synth import C_MAJOR_PHRASE, melody_wav, to_wav_bytes, tone_sequence
 
 pytestmark = pytest.mark.unit
+# 音频解码的可选后端：soundfile 属 requirements-audio.txt，未装时整模块跳过。
+pytest.importorskip("soundfile", reason="音频可选依赖，见 requirements-audio.txt")
 
 
 def test_decode_wav_mono():

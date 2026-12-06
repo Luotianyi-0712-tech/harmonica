@@ -8,6 +8,8 @@ from engine.audio.quantize import (DEFAULT_BPM, build_score, estimate_beat,
 from engine.audio.synth import click_track
 
 pytestmark = pytest.mark.unit
+# 节拍估计依赖 librosa；未装（见 requirements-audio.txt）时整模块跳过。
+pytest.importorskip("librosa", reason="音频可选依赖，见 requirements-audio.txt")
 
 
 def _note(start, end, midi=60, conf=0.8):
