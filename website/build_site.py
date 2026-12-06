@@ -119,10 +119,10 @@ def build_index() -> str:
         </a>"""
         for href, name, desc, meta in [
             ("spec.html", "工程规格书 v1", "管线、三大后端查表、转调引擎、缺音决策链、验证方案",
-             "harmonica-tab-engine-spec.md"),
+             "docs/research/harmonica-tab-engine-spec.md"),
             ("research.html", "乐理与工程可行性调研", "一手来源核实的事实与风险分析", "调研报告"),
             ("adr.html", "架构决策记录", "转调拆分 / 弯音等级 / 显式告警", "docs/adr/0001–0003"),
-            ("tickets.html", "工单 01–09", "垂直切片 + 阻塞关系 + 验收标准", ".scratch/harmonica-tab-engine"),
+            ("tickets.html", "工单 01–09", "垂直切片 + 阻塞关系 + 验收标准", "docs/plan"),
         ])
 
     body = f"""
@@ -156,12 +156,12 @@ def build_index() -> str:
 
 
 def build_spec() -> str:
-    md_text = read(os.path.join(ROOT, "harmonica-tab-engine-spec.md"))
+    md_text = read(os.path.join(ROOT, "docs", "research", "harmonica-tab-engine-spec.md"))
     return render_md(md_text)
 
 
 def build_research() -> str:
-    md_text = read(os.path.join(ROOT, "harmonica-tab-conversion-research.md"))
+    md_text = read(os.path.join(ROOT, "docs", "research", "harmonica-tab-conversion-research.md"))
     return render_md(md_text)
 
 
@@ -180,7 +180,7 @@ def build_adr() -> str:
 
 
 def build_tickets() -> str:
-    issues_dir = os.path.join(ROOT, ".scratch", "harmonica-tab-engine", "issues")
+    issues_dir = os.path.join(ROOT, "docs", "plan", "issues")
     files = sorted(f for f in os.listdir(issues_dir) if f.endswith(".md"))
     parts = []
     for f in files:

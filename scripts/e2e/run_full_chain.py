@@ -158,7 +158,7 @@ def case_chinese_search() -> dict:
 
 
 def case_omr() -> dict:
-    img = ROOT / ".scratch" / "omr" / "twinkle.jianpu.png"
+    img = ROOT / "tests" / "fixtures" / "repo-samples" / "twinkle.jianpu.png"
     if not img.exists():
         return {"skipped": "no jianpu fixture"}
     r = client.post("/api/jobs/omr",

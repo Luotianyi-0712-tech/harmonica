@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-Spec: `.scratch/harmonica-tab-engine/specs/web-app.md`（完整需求、API 契约、测试接缝）
+Spec: `docs/plan/specs/web-app.md`（完整需求、API 契约、测试接缝）
 
 - [ ] 三栏目路由与导航（含文档入口），音频栏目界面占位
 - [ ] FastAPI 后端：/api/convert、/api/parse-tab、/api/midi、/api/samples，统一错误结构

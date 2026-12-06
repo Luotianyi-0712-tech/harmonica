@@ -4,7 +4,7 @@ cd "/home/luo/Desktop/新建文件夹" || exit 1
 VPY=".venv/bin/python"
 
 curl -fsS -X POST http://127.0.0.1:8008/api/omr \
-  -F "file=@.scratch/omr/cwmrhondda_p2.png" -F "tempo=90" \
+  -F "file=@tests/fixtures/repo-samples/cwmrhondda_p2.png" -F "tempo=90" \
   -o /tmp/omr_result.json 2>/tmp/omr_err.txt
 rc=$?
 if [ $rc -ne 0 ]; then

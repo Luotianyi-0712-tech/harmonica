@@ -2,7 +2,7 @@
 
 > 研究日期：2026-09-30
 > 研究对象：音频 → 乐谱（Automatic Music Transcription, AMT）的技术原理与开源实现；同一套流程改造成「音频 → 口琴谱（harmonica tab）」的可行性评估
-> 上游文档：[harmonica-tab-conversion-research.md](harmonica-tab-conversion-research.md)、[harmonica-tab-engine-spec.md](harmonica-tab-engine-spec.md)、[CONTEXT.md](CONTEXT.md)、`docs/adr/0001–0003`
+> 上游文档：[harmonica-tab-conversion-research.md](harmonica-tab-conversion-research.md)、[harmonica-tab-engine-spec.md](harmonica-tab-engine-spec.md)、[CONTEXT.md](../../CONTEXT.md)、`docs/adr/0001–0003`
 > 调研方式：只引用一手来源（论文原文 arXiv/ISMIR/ICASSP/INTERSPEECH、开源项目 README/源码、官方 API 文档、厂商官方页面），关键页面均已实际抓取核实；本地仓库论断标注文件路径。
 
 ---
@@ -168,16 +168,16 @@
 
 ## 3. 「转口琴谱」可行性评估（结合本仓库已有能力）
 
-以下本地论断均已核对源码/文档：[harmonica-tab-conversion-research.md](harmonica-tab-conversion-research.md)、[harmonica-tab-engine-spec.md](harmonica-tab-engine-spec.md)、[CONTEXT.md](CONTEXT.md)、[docs/adr/0001-transpose-vs-key-adaptation.md](docs/adr/0001-transpose-vs-key-adaptation.md)、[docs/adr/0002-ten-hole-bend-table-level.md](docs/adr/0002-ten-hole-bend-table-level.md)、[docs/adr/0003-substitution-requires-explicit-warnings.md](docs/adr/0003-substitution-requires-explicit-warnings.md)、`engine/*.py`、`frontend/src/synth/harmonica.js`。
+以下本地论断均已核对源码/文档：[harmonica-tab-conversion-research.md](harmonica-tab-conversion-research.md)、[harmonica-tab-engine-spec.md](harmonica-tab-engine-spec.md)、[CONTEXT.md](../../CONTEXT.md)、[docs/adr/0001-transpose-vs-key-adaptation.md](../adr/0001-transpose-vs-key-adaptation.md)、[docs/adr/0002-ten-hole-bend-table-level.md](../adr/0002-ten-hole-bend-table-level.md)、[docs/adr/0003-substitution-requires-explicit-warnings.md](../adr/0003-substitution-requires-explicit-warnings.md)、`engine/*.py`、`frontend/src/synth/harmonica.js`。
 
 ### 3.1 口琴谱相对钢琴谱多出来的约束
 
 1. **十孔（Richter）吹吸布局是固定音集，不是钢琴 88 键**：吹音 = 主三和弦重复、吸音 = 属七和弦扩展（`engine/tables.py` `_DIA_BLOW/_DIA_DRAW`；spec 7.1）；名义音域 C4–C7 共 3 个八度，**低音区缺半音**（C#4/D#4/F#4 等只能靠弯音或干脆不可达）。
-2. **可达性 = 音高 × 技术等级**：无弯音完整大调音阶仅 4–7 孔（C5–C6）；弯音 L1（官方保底：吸 1/2/3/4/6、吹 8/9/10）/ L2（扩展标准弯音，**默认等级**，[ADR 0002](docs/adr/0002-ten-hole-bend-table-level.md)）/ L3（超吹/超吸，默认关闭）。L2 下仍有 4 个不可达音（D#4、D#5、F#5、A#6），L3 开启后仅剩 D#4、A#6（spec 7.3 汇总；`engine/tables.py`/`engine/lookup.py::lookup` 已实现该矩阵）。
+2. **可达性 = 音高 × 技术等级**：无弯音完整大调音阶仅 4–7 孔（C5–C6）；弯音 L1（官方保底：吸 1/2/3/4/6、吹 8/9/10）/ L2（扩展标准弯音，**默认等级**，[ADR 0002](../adr/0002-ten-hole-bend-table-level.md)）/ L3（超吹/超吸，默认关闭）。L2 下仍有 4 个不可达音（D#4、D#5、F#5、A#6），L3 开启后仅剩 D#4、A#6（spec 7.3 汇总；`engine/tables.py`/`engine/lookup.py::lookup` 已实现该矩阵）。
 3. **复音口琴更受限**：吹音 = 该调主三和弦、无滑键、无标准弯音体系，半音一律不可达，转调只能换琴（spec 第 8 章；`engine/tremolo.py`）。
 4. **半音阶口琴最宽容**：12 孔 solo 调音 C4–C7 全半音恒可达，是"零改音"后端（spec 6.2；`engine/chromatic.py`）。
-5. **一首歌的调必须选对琴/把位**：十孔靠"琴键 × 把位"适配调性（第 2 把位 cross harp = 上纯五度：C 琴吹 G），弯音数/改音数随组合变化；引擎已实现"枚举琴键×把位、按 0 弯音 > 弯音少 > 改音少 排序"的建议器（spec 9.3；`engine/transpose.py::suggest_key_adaptation`）。注意 [ADR 0001](docs/adr/0001-transpose-vs-key-adaptation.md)：**「转调」（+N 半音、真变调）与「换琴/换把位」（音高不变、只换指法）是两个独立功能，绝不合并**。
-6. **缺音处理必须显式告警**：四级决策链（八度移位 → 换把位/换琴建议 → 改音 → 硬告警），改音必须进高亮列表、绝不静默替换（[ADR 0003](docs/adr/0003-substitution-requires-explicit-warnings.md)；`engine/diatonic.py::finish` 产出 SubstitutionPoint/BendPoint）。
+5. **一首歌的调必须选对琴/把位**：十孔靠"琴键 × 把位"适配调性（第 2 把位 cross harp = 上纯五度：C 琴吹 G），弯音数/改音数随组合变化；引擎已实现"枚举琴键×把位、按 0 弯音 > 弯音少 > 改音少 排序"的建议器（spec 9.3；`engine/transpose.py::suggest_key_adaptation`）。注意 [ADR 0001](../adr/0001-transpose-vs-key-adaptation.md)：**「转调」（+N 半音、真变调）与「换琴/换把位」（音高不变、只换指法）是两个独立功能，绝不合并**。
+6. **缺音处理必须显式告警**：四级决策链（八度移位 → 换把位/换琴建议 → 改音 → 硬告警），改音必须进高亮列表、绝不静默替换（[ADR 0003](../adr/0003-substitution-requires-explicit-warnings.md)；`engine/diatonic.py::finish` 产出 SubstitutionPoint/BendPoint）。
 7. **口琴是单音乐器**：和弦/复音输入必须"拆解"（琶音化/坍缩为最高音/根音长音 + 和弦标记），这是既有拆解点机制（spec 5.1、3.2）。
 
 **含义**：音频→口琴谱 = 误差串联两级——转录误差（第 2 章）+ 映射决策（本章）；而乐谱→口琴谱只有后者。每一处转录错误（尤其八度错误）都会在映射阶段变成"错一个孔位"的 tab。
@@ -264,7 +264,7 @@ export_midi(result.melody, ppq=480, fifths=result.fifths_out)
 #   buildTimeline(melody, tempo, variant='chromatic'|...) → scheduleNote(ctx, evt) / midiToFreq(midi)
 ```
 
-MVP 范围建议：**先做 L1（单音）**打通 `AudioInputProvider`（实现 spec 13 的 `parse(音频): Score`，替换 `AudioPage.vue` 占位），旋律输入单声部后 `extract_melody` 直接短路；L2 再加分轨与置信度标注。产品文案上明确"自动结果 + 高亮复核点"（改音/弯音/低置信段），与 [ADR 0003](docs/adr/0003-substitution-requires-explicit-warnings.md) 的信任模型一致。
+MVP 范围建议：**先做 L1（单音）**打通 `AudioInputProvider`（实现 spec 13 的 `parse(音频): Score`，替换 `AudioPage.vue` 占位），旋律输入单声部后 `extract_melody` 直接短路；L2 再加分轨与置信度标注。产品文案上明确"自动结果 + 高亮复核点"（改音/弯音/低置信段），与 [ADR 0003](../adr/0003-substitution-requires-explicit-warnings.md) 的信任模型一致。
 
 ---
 
@@ -315,8 +315,8 @@ MVP 范围建议：**先做 L1（单音）**打通 `AudioInputProvider`（实现
 ### 本地仓库文件
 - [harmonica-tab-conversion-research.md](harmonica-tab-conversion-research.md)（上游乐理调研：十孔/半音阶/复音音集、弯音、把位、复音转录难度）
 - [harmonica-tab-engine-spec.md](harmonica-tab-engine-spec.md)（工程规格：7 步管线、三张可达性矩阵、缺音四级决策链、第 13 章 AudioInputProvider 预留）
-- [CONTEXT.md](CONTEXT.md)（术语：目标后端、转调 vs 换琴/换把位、可达性矩阵、技术等级、改音点/弯音点/拆解点）
-- [docs/adr/0001-transpose-vs-key-adaptation.md](docs/adr/0001-transpose-vs-key-adaptation.md)、[docs/adr/0002-ten-hole-bend-table-level.md](docs/adr/0002-ten-hole-bend-table-level.md)、[docs/adr/0003-substitution-requires-explicit-warnings.md](docs/adr/0003-substitution-requires-explicit-warnings.md)
+- [CONTEXT.md](../../CONTEXT.md)（术语：目标后端、转调 vs 换琴/换把位、可达性矩阵、技术等级、改音点/弯音点/拆解点）
+- [docs/adr/0001-transpose-vs-key-adaptation.md](../adr/0001-transpose-vs-key-adaptation.md)、[docs/adr/0002-ten-hole-bend-table-level.md](../adr/0002-ten-hole-bend-table-level.md)、[docs/adr/0003-substitution-requires-explicit-warnings.md](../adr/0003-substitution-requires-explicit-warnings.md)
 - `engine/pipeline.py`（`Options`/`ConversionResult`/`convert`/`convert_score`）、`engine/model.py`（`Note`/`Voice`/`Score`/`BendPoint`/`SubstitutionPoint`/`DecompositionPoint`）、`engine/tables.py`（三后端音集/弯音表）、`engine/lookup.py`（`lookup`/`which_level`）、`engine/diatonic.py`、`engine/chromatic.py`、`engine/tremolo.py`、`engine/melody.py`（`extract_melody`/`chord_labels`）、`engine/transpose.py`（`suggest_key_adaptation`）、`engine/export.py`（`export_midi`）、`engine/verify.py`、`engine/numbertab.py`、`engine/tabparse.py`
 - `frontend/src/synth/harmonica.js`（`buildTimeline`/`scheduleNote`/`midiToFreq`）、`frontend/src/pages/AudioPage.vue`（音频栏目占位）
 

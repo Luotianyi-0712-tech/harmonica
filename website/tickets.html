@@ -128,6 +128,112 @@
 <li><span class="box"></span> 绿色简洁主题、侧边导航、移动端可用</li>
 <li><span class="box"></span> 纯静态文件，双击 index.html 即可浏览</li>
 </ul>
+<hr />
+<h2>10 — 口琴谱转换 Web 应用（三栏目工作台）</h2>
+<p><strong>What to build:</strong> 本地可运行的 Web 应用：三个功能栏目（口琴谱互转 / 钢琴·吉他谱→口琴谱 / 音频→口琴谱占位）+ 口琴专用双行 SVG 谱面视图 + 口琴音色试听 + 改音/弯音/拆解复核面板（全部确认才能导出）+ 文本 tab/PNG/MIDI 三种导出 + 内置示例曲库 + 错误卡片 + start.bat 一键启动。Vue 3 + Vite 前端，FastAPI 后端。功能范围锁定现有引擎能力，不新增后端功能。</p>
+<p><strong>Blocked by:</strong> 09（工程文档网站，作为导航目标与风格基座）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<p>Spec: <code>docs/plan/specs/web-app.md</code>（完整需求、API 契约、测试接缝）</p>
+<ul>
+<li><span class="box"></span> 三栏目路由与导航（含文档入口），音频栏目界面占位</li>
+<li><span class="box"></span> FastAPI 后端：/api/convert、/api/parse-tab、/api/midi、/api/samples，统一错误结构</li>
+<li><span class="box"></span> tab 文本解析器（常见记法+别名，未知记法定位报错，格式版本参数预留）</li>
+<li><span class="box"></span> MIDI 导出模块（SMF type 1，从测试原型提炼）</li>
+<li><span class="box"></span> 口琴专用双行 SVG 谱面视图（时值/吹吸/弯音/滑键/小节线/和弦标记，三类高亮色）</li>
+<li><span class="box"></span> 口琴音色合成试听（单音点击 + 整曲播放/调速/节拍器，十孔/半音阶两档音色）</li>
+<li><span class="box"></span> 复核面板（接受/拒绝/候选替换，全部确认才能导出，被拒音标未解决）</li>
+<li><span class="box"></span> 三种导出（文本复制 / PNG 截图 / MIDI 下载）</li>
+<li><span class="box"></span> 示例曲库 4–5 首一键加载 + 参数面板（琴型/弯音等级/超吹/转调/换琴）</li>
+<li><span class="box"></span> 错误卡片（解析/转换失败的分步定位提示，为真实谱验收兜底）</li>
+<li><span class="box"></span> start.bat 一键启动</li>
+<li><span class="box"></span> 测试：HTTP API 端到端 + parse_tab + MIDI 导出 + 前端组件（渲染纯函数/复核状态机/表单 payload）</li>
+</ul>
+<hr />
+<h2>11 — 引擎能力包：tab 解析器 + MIDI 导出 + 示例曲库</h2>
+<p><strong>What to build:</strong> 引擎侧三个新能力：①tab/音名文本解析器（栏目①输入，支持常见记法与别名，未知记法定位到 token 报错，格式版本参数预留）；②MIDI 导出模块（SMF type 1，音符流→.mid 字节，可被现有 MIDI 解析器读回）；③示例曲库资源（4–5 首不同风格的 MusicXML/ABC 文件，供网站示例曲库使用）。</p>
+<p><strong>Blocked by:</strong> None — can start immediately</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> parse_tab 解析标准记法（4B/7D/3d-2/10b-1/OB4）与别名（-3b、3''），输出音符流</li>
+<li><span class="box"></span> parse_tab 解析音名谱文本（C4 D4 E4...）</li>
+<li><span class="box"></span> 未知记法报错定位到具体 token，错误码明确</li>
+<li><span class="box"></span> MIDI 导出：SMF type 1，往返可读回（导出的文件用现有 MIDI 解析器解析，音高/时值一致）</li>
+<li><span class="box"></span> 示例曲库 4–5 首资源文件入库（不同风格，含多声部一首）</li>
+</ul>
+<hr />
+<h2>12 — 应用骨架 + 栏目②最小闭环</h2>
+<p><strong>What to build:</strong> 网站第一条垂直切片：Vite+Vue3 前端脚手架（导航壳：三栏目+文档入口）、FastAPI 后端（/api/convert 对接引擎、/api/samples、统一错误结构）、示例曲库一键加载、半音阶谱面简易渲染、错误卡片。浏览器打开 → 选示例 → 看到 tab 谱。</p>
+<p><strong>Blocked by:</strong> 11（引擎能力包）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 前端脚手架可构建可测试（Vite+Vue3+Vitest）</li>
+<li><span class="box"></span> /api/convert 接收文件与文本输入 + Options，返回结构化结果；异常统一 {code,message,detail}</li>
+<li><span class="box"></span> /api/samples 返回示例曲库清单</li>
+<li><span class="box"></span> 导航壳：三栏目路由 + 文档入口</li>
+<li><span class="box"></span> 示例加载 → 半音阶谱面渲染（音名+tab 文本行，简易版）</li>
+<li><span class="box"></span> 错误卡片组件（按 code 渲染，含步骤定位）</li>
+<li><span class="box"></span> API 端到端测试（TestClient：convert 各后端、错误码）</li>
+</ul>
+<hr />
+<h2>13 — 参数面板 + 完整 SVG 谱面</h2>
+<p><strong>What to build:</strong> 栏目②完整化：参数面板（琴型/弯音等级 L1/L2/超吹开关/转调/换琴建议/换琴应用/旋律声部/伴奏加入，改参实时重算）+ 口琴专用双行 SVG 谱面（时值宽度、吹吸箭头、弯音/滑键记号、小节线、和弦标记、改音红/弯音黄/拆解灰高亮）。谱面渲染抽为纯函数（结果→SVG 元素树）并配组件测试。</p>
+<p><strong>Blocked by:</strong> 12（应用骨架 + 栏目②最小闭环）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 参数面板全部选项 → convert 请求参数正确（payload 生成纯函数测试）</li>
+<li><span class="box"></span> SVG 谱面渲染纯函数：结果→元素树（音名行+tab 行、时值宽度、吹吸/弯音/滑键记号、小节线、和弦标记）</li>
+<li><span class="box"></span> 三类高亮（改音红/弯音黄/拆解灰）映射正确</li>
+<li><span class="box"></span> 参数变更触发实时重算，谱面更新</li>
+<li><span class="box"></span> 渲染纯函数单测（元素树断言）</li>
+</ul>
+<hr />
+<h2>14 — 复核面板 + 三种导出</h2>
+<p><strong>What to build:</strong> 改音/弯音/拆解复核面板：列表（小节位置、原音→改后音、原因）+ 每条接受/拒绝（候选=引擎改音与原音）+ 谱面联动定位；全部确认前导出禁用；被拒音标"未解决"。导出三件套：文本 tab 复制（兼容群/论坛）、PNG 截图（保留高亮记号）、MIDI 下载（走 /api/midi）。</p>
+<p><strong>Blocked by:</strong> 13（参数面板 + 完整 SVG 谱面）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 复核状态机（接受/拒绝/全部确认门禁/未解决标记）纯函数 + 单测</li>
+<li><span class="box"></span> 面板列表渲染与谱面联动定位</li>
+<li><span class="box"></span> 文本 tab 复制（格式含音名行+tab 行）</li>
+<li><span class="box"></span> PNG 下载（SVG→canvas→PNG，高亮保留）</li>
+<li><span class="box"></span> MIDI 下载（/api/midi 返回 .mid 字节）</li>
+<li><span class="box"></span> 导出在全部确认前禁用</li>
+</ul>
+<hr />
+<h2>15 — 口琴音色试听</h2>
+<p><strong>What to build:</strong> Web Audio 口琴音色合成器：簧片音色（锯齿波+快速衰减包络+气声噪声），十孔/半音阶两档音色参数；谱面点音单音试听；整曲顺序播放（按节奏推进、播放高亮当前音、调速、节拍器开关）。合成器时间线逻辑抽为纯函数并配测试；优先级低于谱面（播放为辅助功能）。</p>
+<p><strong>Blocked by:</strong> 13（参数面板 + 完整 SVG 谱面）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 合成器时间线纯函数（音符+音色参数→振荡器/包络调度描述）单测</li>
+<li><span class="box"></span> 点音试听（谱面音符点击发声）</li>
+<li><span class="box"></span> 整曲播放：顺序推进、当前音高亮、调速、节拍器</li>
+<li><span class="box"></span> 播放/暂停状态管理</li>
+</ul>
+<hr />
+<h2>16 — 栏目①口琴谱互转</h2>
+<p><strong>What to build:</strong> 口琴谱互转栏目：粘贴 tab 文本或音名谱文本（格式版本参数预留，标准格式待用户定稿）+ /api/parse-tab 对接 + <strong>转调与换琴/换把位两个独立入口</strong>（ADR-0001，音高平移 vs 音高不变）+ 复用完整 SVG 谱面输出 + 未知记法定位错误提示。</p>
+<p><strong>Blocked by:</strong> 11（引擎能力包）、13（参数面板 + 完整 SVG 谱面）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> /api/parse-tab 端点（文本→音符流），未知记法返回 token 级错误</li>
+<li><span class="box"></span> 栏目①输入框（tab/音名文本，格式声明）</li>
+<li><span class="box"></span> 转调与换琴双入口独立（UI 上明确区分语义）</li>
+<li><span class="box"></span> 转换结果复用完整谱面渲染 + 复核面板</li>
+<li><span class="box"></span> parse-tab API 测试</li>
+</ul>
+<hr />
+<h2>17 — 栏目③占位 + 一键启动 + 收尾打磨</h2>
+<p><strong>What to build:</strong> 音频→口琴谱栏目界面占位（音频上传控件 + "功能规划中"状态，预留 InputProvider 扩展说明）+ start.bat 一键启动（起后端+开浏览器）+ 文档入口完善 + 空状态/加载态/错误态 + 整体样式打磨（绿色简洁主题延续）。</p>
+<p><strong>Blocked by:</strong> 12（应用骨架 + 栏目②最小闭环）</p>
+<p><strong>Status:</strong> ready-for-agent</p>
+<ul>
+<li><span class="box"></span> 栏目③占位页（上传控件 + 规划中提示）</li>
+<li><span class="box"></span> start.bat 一键启动（uvicorn + 浏览器）</li>
+<li><span class="box"></span> 加载态/空状态/错误态覆盖各页面</li>
+<li><span class="box"></span> 样式打磨（延续绿色简洁主题，移动端可用）</li>
+<li><span class="box"></span> 全量测试通过（pytest + vitest）</li>
+</ul>
 </div></main>
 </body>
 </html>
