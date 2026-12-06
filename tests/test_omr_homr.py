@@ -25,7 +25,7 @@ from engine.omr.homr import HomrEngine                      # noqa: E402
 from engine.omr.registry import OMRRegistry                 # noqa: E402
 from tests.helpers import musicxml                          # noqa: E402
 
-SAMPLES = ROOT / ".scratch" / "omr"
+SAMPLES = ROOT / "tests" / "fixtures" / "repo-samples"
 SCORE = musicxml([[(60, 0.0, 1.0), (62, 1.0, 1.0), (64, 2.0, 2.0)]])
 
 

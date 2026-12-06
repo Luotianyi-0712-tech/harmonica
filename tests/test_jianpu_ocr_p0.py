@@ -29,7 +29,7 @@ from tools import jianpu_omr_rapid as rapid              # noqa: E402
 from tools.bench_jianpu_ocr import (measure_quality,     # noqa: E402
                                     parse_quality, summarise)
 
-TWINKLE = ROOT / ".scratch" / "omr" / "twinkle.jianpu.png"
+TWINKLE = ROOT / "tests" / "fixtures" / "repo-samples" / "twinkle.jianpu.png"
 F01 = ROOT / "tests" / "fixtures" / "jianpu" / "reference" / "f01_all_durations.png"
 F03 = ROOT / "tests" / "fixtures" / "jianpu" / "reference" / "f03_triplet.png"
 TONGHUA = (Path("/home/luo/dsh/tmp/jianpu-bench/src")

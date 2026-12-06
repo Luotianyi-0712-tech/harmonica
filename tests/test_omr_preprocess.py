@@ -19,11 +19,11 @@ from engine.omr.classify import (classify,              # noqa: E402
                                  classify_bytes)
 
 FIXTURES = ROOT / "tests" / "fixtures" / "omr"
-SAMPLES = ROOT / ".scratch" / "omr"
+SAMPLES = ROOT / "tests" / "fixtures" / "repo-samples"
 
 needs_samples = pytest.mark.skipif(
     not (SAMPLES / "twinkle.jianpu.png").exists(),
-    reason="repository samples (.scratch/omr) are not present",
+    reason="repository samples (tests/fixtures/repo-samples) are not present",
 )
 
 

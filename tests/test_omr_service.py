@@ -19,11 +19,11 @@ from backend.omr_service import (OmrServiceError, _measure_report,  # noqa: E402
 from engine.model import Measure, Note, Score, Voice                     # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "omr"
-SAMPLES = ROOT / ".scratch" / "omr"
+SAMPLES = ROOT / "tests" / "fixtures" / "repo-samples"
 
 pytestmark = pytest.mark.skipif(
     not (SAMPLES / "twinkle.jianpu.png").exists(),
-    reason="repository samples (.scratch/omr) are not present")
+    reason="repository samples (tests/fixtures/repo-samples) are not present")
 
 
 @pytest.fixture(autouse=True)

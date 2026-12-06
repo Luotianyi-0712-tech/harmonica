@@ -6,7 +6,7 @@ Run once (artefacts are committed)::
     .venv/bin/python tests/fixtures/omr/make_fixtures.py
 
 Everything here is synthetic and license-free. The *real* samples stay in
-``.scratch/omr/`` and are referenced by path from the tests, because they are
+``tests/fixtures/repo-samples/`` and are referenced by path from the tests, because they are
 multi-megabyte scans that do not belong in git.
 """
 from __future__ import annotations

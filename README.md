@@ -2,13 +2,13 @@
 
 把 **MIDI / 乐谱图片 / 一段录音** 变成能直接吹的口琴谱——半音阶、十孔、复音三种目标琴，在线试听、逐音核对、导出。
 
-自托管的单进程 Web 应用：**FastAPI 后端 + Vue 3 前端 + 纯标准库的确定性转换引擎**，自带 5 套真实口琴采样（约 24 MB），克隆下来装好依赖即可跑。
+自托管的单进程 Web 应用：**FastAPI 后端 + Vue 3 前端 + 纯标准库的确定性转换引擎**，自带 5 套真实口琴采样（116 个 wav，约 24 MB），克隆下来装好依赖即可跑。
 
 ```
 MIDI / 图片 / 音频 ──▶ 旋律提取 ──▶ 确定性转换引擎 ──▶ 简谱 + tab 双视图
                                                       ├─ 播放（真实采样）
                                                       ├─ 人工校正（改音/弯音/拆解高亮）
-                                                      └─ 导出（tab 文本 / MusicXML / MIDI）
+                                                      └─ 导出（tab 文本 / 简谱 SVG·PNG·PDF / MIDI）
 ```
 
 ![MIDI 转口琴谱：左边简谱、下边指法对照](docs/screenshots/midi-to-tab.png)
@@ -57,7 +57,7 @@ MIDI / 图片 / 音频 ──▶ 旋律提取 ──▶ 确定性转换引擎 �
 - **双视图**：简谱（SVG 渲染）+ tab 谱（孔号×吹吸×滑键/弯音），点音符定位。
 - **播放**：真实口琴采样（半音阶 24 音实录、十孔、复音），支持变速与真实采样开关。
 - **人工校正**：逐音改音高/时值；**改音点、弯音点、拆解点必须显式确认**，引擎绝不静默替换。
-- **导出**：口琴谱文本、MusicXML、MIDI、简谱文本。
+- **导出**：口琴谱文本（tab）、简谱 SVG / PNG / PDF、MIDI。
 - **转调 / 换琴换把位**：转调真的改发声音高；换琴只改映射，音高不变（见 `docs/adr/0001`）。
 
 ### 其它
@@ -94,7 +94,7 @@ python -m uvicorn backend.main:app --host 0.0.0.0 --port 8000
 
 打开 <http://localhost:8000> 。`GET /api/health` 应返回 `{"status":"ok", ...}`。
 
-**一键脚本**（等价于上面第 3–5 步，前端未构建时自动构建）：
+**一键脚本**（只做「前端未构建就先构建 + 起 API」，重复装依赖请先按上面执行 `pip install`）：
 
 ```bash
 ./start.sh          # Linux / macOS
@@ -154,17 +154,18 @@ harmonica/
 │   ├── omr/                  识别引擎适配（homr/oemer/audiveris/jianpu）
 │   ├── audio/                音频转录（basic-pitch / pyin）
 │   ├── transpose.py / keys.py 转调、调性判定
-│   └── export.py             导出（MIDI / MusicXML / tab 文本）
+│   └── export.py             MIDI 导出
 ├── frontend/                 Vue 3 + Vite（源码；dist 需构建）
 │   └── src/{pages,components,composables,synth,mock}
-├── tests/                    后端测试（pytest，552 passed / 1 skipped）
-├── references/harmonica/     口琴采样集（应用运行需要，已入库约 24 MB）
+├── tests/                    后端测试 + fixtures（pytest：507 passed / 6 skipped）
+│   └── fixtures/repo-samples  OMR 测试用的真实乐谱样张（约 2.5MB）
+├── references/harmonica/     口琴采样集（应用运行需要，116 个 wav，约 24 MB）
 ├── data/                     运行时数据（.gitignore，首次运行生成）
 ├── examples/                 示例输入（twinkle / mary / ode_to_joy / happy_birthday）
 ├── scripts/library/          曲库导入脚本（PDMX / Mutopia / Open Hymnal / POP909）
 ├── scripts/e2e/              全链路验收脚本
 ├── tools/                    开发与诊断工具（基准、音频分析、索引）
-├── docs/                     v2/v3 设计、契约、ADR、验收报告
+├── docs/                     设计/契约/ADR/验收（v2、v3、plan、research、screenshots）
 ├── deploy/                   systemd 单元、部署说明
 ├── website/                  项目文档静态站（设计/规格/ADR/工单）
 ├── CONTEXT.md                领域术语表（先读这个，再读代码）
@@ -229,7 +230,9 @@ engine/pipeline.py ── 旋律 → 目标琴映射 → 高亮点
 | GET | `/api/health` | 健康检查 + 识别引擎状态 |
 | POST | `/api/convert` | 主转换入口（musicxml/abc/midi/text → 口琴谱） |
 | POST | `/api/parse-tab` · `/api/convert-tab` | tab 解析 / 琴型互转 |
-| POST | `/api/export` | 导出（tab 文本 / MusicXML / MIDI） |
+| POST | `/api/import` | 上传 MIDI/MusicXML/ABC，返回转换后的 score + 结果图层 |
+| POST | `/api/render` | 给定 score 重新渲染（换琴型/转调后刷新简谱与指法） |
+| POST | `/api/export` | 导出：`format` = `svg` / `png` / `pdf` / `midi` / `text`（**没有** MusicXML 导出） |
 | POST | `/api/jobs/omr` | 提交识别作业（图片/PDF） |
 | POST | `/api/jobs/audio` | 提交音频转录作业 |
 | GET | `/api/jobs/{id}` · POST `/cancel` | 作业进度 / 取消 |
@@ -249,7 +252,7 @@ engine/pipeline.py ── 旋律 → 目标琴映射 → 高亮点
 pip install -r requirements-dev.txt
 
 # 后端（不需要网络、不需要 OMR 模型）
-pytest -q                      # 552 passed, 1 skipped
+pytest -q                      # 507 passed, 6 skipped（未装音频可选依赖时）
 pytest -q -m "not slow"        # 更快，跳过真实模型
 
 # 前端
@@ -316,6 +319,15 @@ python tools/index_2qupu.py
 | 识别超时 | 调大 `HOMR_TIMEOUT`（默认 420s）或换 `oemer` |
 
 ---
+
+## 已知事项
+
+- **前端依赖告警**：`npm audit` 对 **devDependencies**（vite / esbuild / cross-spawn / brace-expansion）
+  仍会报若干告警；生产依赖 `npm audit --omit=dev` 结果为 **0 vulnerabilities**（`vue` 已升到 3.5.47 修掉 SSR 那条）。
+  要清干净需要升 Vite 大版本，目前保留在 5.x。
+- **测试数字口径**：README 里的 `507 passed / 6 skipped` 是**只装 `requirements-dev.txt`** 的结果；
+  装了 `requirements-audio.txt` 后音频模块会真正运行（约 552 条），跳过数降到 1（一条需要 `OMR_SLOW=1` 的慢测试）。
+- **`start.sh` / `start.bat`**：只负责「构建前端 + 起 API」，不会创建 venv、也不会装依赖。
 
 ## 开发指引
 

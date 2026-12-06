@@ -17,7 +17,7 @@ docker run -d -p 8000:8000 harp-tab:omr
 docker build --build-arg WITH_OMR=1 --build-arg WITH_JAVA=1 -t harp-tab:full .
 ```
 
-访问 `http://<服务器>:8000`，导航栏"图片 → 简谱"即 OMR 页面。
+访问 `http://<服务器>:8000`，导航栏「图片 → 口琴谱」即 OMR / 简谱识别页面。
 
 ## 二、裸机（systemd + uvicorn）
 

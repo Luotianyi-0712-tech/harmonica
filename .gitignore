@@ -24,10 +24,16 @@ _smoke.musicxml
 
 # ------------------------------------- 本地临时文件、基准输出、机器相关缓存
 tmp/
-# .scratch/omr 里的样张（约 2.6MB）是测试用的乐谱样本，随仓库分发；
-# homr 的模型权重压缩包（decoder/encoder/segnet.zip，约 137MB）不入库。
-.scratch/omr/*.zip
-.scratch/orpheusnet/
+# .scratch 只放本机分拣用的临时材料（含 homr 的 137MB 权重压缩包）；
+# 测试样张已移到 tests/fixtures/repo-samples/ 随仓库分发。
+.scratch/
+
+# ---------------------------- 本机任务台账与早期其它项目的研究稿（不属于本仓库）
+.task/
+illa-helper-token-research.md
+self-updating-agent-research.md
+dagou-tap-research.md
+time-wasting-website-*.md
 tools/candidates_cache.json
 .playwright-mcp/
 

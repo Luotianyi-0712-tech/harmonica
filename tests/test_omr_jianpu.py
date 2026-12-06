@@ -20,11 +20,11 @@ from engine.omr.jianpu import JianpuEngine                 # noqa: E402
 from tools import jianpu_omr_rapid as runner               # noqa: E402
 
 FIXTURES = ROOT / "tests" / "fixtures" / "omr"
-SAMPLES = ROOT / ".scratch" / "omr"
+SAMPLES = ROOT / "tests" / "fixtures" / "repo-samples"
 
 pytestmark = pytest.mark.skipif(
     not (SAMPLES / "twinkle.jianpu.png").exists(),
-    reason="repository samples (.scratch/omr) are not present")
+    reason="repository samples (tests/fixtures/repo-samples) are not present")
 
 
 _FIXTURE_BYTES = (FIXTURES / "jianpu_beams.png").read_bytes()
